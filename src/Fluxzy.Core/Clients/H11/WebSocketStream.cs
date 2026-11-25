@@ -23,6 +23,10 @@ namespace Fluxzy.Clients.H11
         private readonly Task _runningTask;
         private readonly ITimingProvider _timingProvider;
 
+        // Set when the capture loop stopped on an error. What is read is then no longer
+        // copied to the pipe, as nothing reads it anymore.
+        private volatile bool _captureStopped;
+
         private WsMessage? _current;
 
         // private WsMessage? _currentMessage;
@@ -56,6 +60,32 @@ namespace Fluxzy.Clients.H11
         public override long Position { get; set; }
 
         private async Task InitRead()
+        {
+            try {
+                await CaptureLoop().ConfigureAwait(false);
+            }
+            catch (Exception) {
+                // The capture is a copy of what goes through this stream. When it fails, for
+                // instance because a message content file cannot be created, the following
+                // frames cannot be parsed anymore, so it stops. The stream itself must keep
+                // working: completing the reader releases a read waiting on a full pipe.
+                _captureStopped = true;
+                await _pipe.Reader.CompleteAsync().ConfigureAwait(false);
+            }
+        }
+
+        private void Notify(WsMessage message)
+        {
+            try {
+                _onMessage(message);
+            }
+            catch (Exception) {
+                // A message that could not be reported must not end the capture of the
+                // following ones.
+            }
+        }
+
+        private async Task CaptureLoop()
         {
             while (true) {
                 if (!_pipe.Reader.TryRead(out var readResult))
@@ -92,7 +122,7 @@ namespace Fluxzy.Clients.H11
                     await immediateMessage.AddFrame(wsFrame, _maxBufferedWsMessage, _pipe.Reader, _outStream, CancellationToken.None)
                                           .ConfigureAwait(false);
                     immediateMessage.MessageEnd = _timingProvider.Instant();
-                    _onMessage(immediateMessage);
+                    Notify(immediateMessage);
 
                     continue;
                 }
@@ -107,7 +137,7 @@ namespace Fluxzy.Clients.H11
 
                 if (wsFrame.FinalFragment) {
                     _current.MessageEnd = _timingProvider.Instant();
-                    _onMessage(_current);
+                    Notify(_current);
                     _current = null;
                 }
             }
@@ -175,7 +205,9 @@ namespace Fluxzy.Clients.H11
         public override int Read(byte[] buffer, int offset, int count)
         {
             var readCount = _innerStream.Read(buffer, offset, count);
-            _pipe.Writer.Write(new ReadOnlySpan<byte>(buffer).Slice(offset, readCount));
+
+            if (!_captureStopped)
+                _pipe.Writer.Write(new ReadOnlySpan<byte>(buffer).Slice(offset, readCount));
 
             return readCount;
         }
@@ -183,6 +215,9 @@ namespace Fluxzy.Clients.H11
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = new())
         {
             var read = await _innerStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+            if (_captureStopped)
+                return read;
 
             _pipe.Writer.Write(buffer.Span.Slice(0, read));
             await _pipe.Writer.FlushAsync(cancellationToken).ConfigureAwait(false);

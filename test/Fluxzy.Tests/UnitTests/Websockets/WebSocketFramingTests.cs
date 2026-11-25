@@ -231,7 +231,7 @@ namespace Fluxzy.Tests.UnitTests.Websockets
             }
         }
 
-        private static void ConfigureEchoWebSocket(WebApplication app)
+        internal static void ConfigureEchoWebSocket(WebApplication app)
         {
             app.UseWebSockets();
 
