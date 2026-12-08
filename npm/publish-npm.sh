@@ -6,10 +6,8 @@ set -euo pipefail
 # Usage: ./npm/publish-npm.sh <release-tag>
 # Example: ./npm/publish-npm.sh v1.2.3
 #
-# Environment variables (required):
-#   NPM_TOKEN    - npm authentication token for publishing
-#
 # Environment variables (optional):
+#   NPM_TOKEN    - npm authentication token, omit to use trusted publishing (OIDC) in CI
 #   GITHUB_TOKEN - GitHub token for downloading release assets (needed for private repos)
 #   NPM_DRY_RUN - set to "true" to run npm publish with --dry-run
 
@@ -49,12 +47,6 @@ fi
 
 VERSION="${BASH_REMATCH[1]}"
 
-# --- Validate environment ---
-if [[ -z "${NPM_TOKEN:-}" ]]; then
-  echo "Error: NPM_TOKEN environment variable is not set"
-  exit 1
-fi
-
 DRY_RUN_FLAG=""
 if [[ "${NPM_DRY_RUN:-}" == "true" ]]; then
   DRY_RUN_FLAG="--dry-run"
@@ -77,7 +69,10 @@ echo "Publishing ${SCOPE}/cli@${VERSION} from release ${TAG}"
 echo "Working directory: ${WORK_DIR}"
 
 # Configure npm auth
-echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "${WORK_DIR}/.npmrc"
+touch "${WORK_DIR}/.npmrc"
+if [[ -n "${NPM_TOKEN:-}" ]]; then
+  echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "${WORK_DIR}/.npmrc"
+fi
 
 # --- Download release assets ---
 echo ""
