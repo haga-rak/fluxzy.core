@@ -22,6 +22,12 @@ namespace Fluxzy.Core.Breakpoints
         public static EditableHeaderParsingResult TryParse(
             string rawHttp11, int payloadLength, out EditableRequestHeaderSet? result)
         {
+            return TryParse(rawHttp11, payloadLength, true, out result);
+        }
+
+        internal static EditableHeaderParsingResult TryParse(
+            string rawHttp11, int payloadLength, bool isSecure, out EditableRequestHeaderSet? result)
+        {
             result = null;
 
             rawHttp11 = rawHttp11.Trim('\r', '\n');
@@ -29,7 +35,7 @@ namespace Fluxzy.Core.Breakpoints
             List<HeaderField> headers;
 
             try {
-                headers = Http11Parser.Read(rawHttp11.AsMemory());
+                headers = Http11Parser.Read(rawHttp11.AsMemory(), isSecure);
             }
             catch (Exception) {
                 return new EditableHeaderParsingResult("Some header lines are invalid");

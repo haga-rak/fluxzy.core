@@ -85,7 +85,7 @@ namespace Fluxzy.Core
 
             Encoding.ASCII.GetChars(buffer.Buffer.AsSpan(0, blockReadResult.HeaderLength), secureHeaderChars.Span);
 
-            var secureHeader = new RequestHeader(secureHeaderChars, true);
+            var secureHeader = new RequestHeader(secureHeaderChars, RequestedAuthority.Secure);
 
             var remainingLength = blockReadResult.TotalReadLength - blockReadResult.HeaderLength;
 
