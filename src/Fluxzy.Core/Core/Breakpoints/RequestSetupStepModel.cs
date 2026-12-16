@@ -113,7 +113,8 @@ namespace Fluxzy.Core.Breakpoints
             }
 
             var tryParseResult =
-                EditableRequestHeaderSet.TryParse(FlatHeader!, (int) (body?.Length ?? 0), out var headerSet);
+                EditableRequestHeaderSet.TryParse(FlatHeader!, (int) (body?.Length ?? 0),
+                    exchange.Authority.Secure, out var headerSet);
 
             if (!tryParseResult.Success) {
                 throw new ClientErrorException(0, "User provided header was invalid");

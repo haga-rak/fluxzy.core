@@ -240,7 +240,7 @@ namespace Fluxzy.Core
             Encoding.ASCII.GetChars(new Memory<byte>(buffer.Buffer, 0, blockReadResult.HeaderLength).Span,
                 plainHeaderChars);
 
-            var plainHeader = new RequestHeader(plainHeaderChars, true);
+            var plainHeader = new RequestHeader(plainHeaderChars, false);
 
             return new(blockReadResult, receivedFromProxy, plainHeaderChars, plainHeader);
         }
