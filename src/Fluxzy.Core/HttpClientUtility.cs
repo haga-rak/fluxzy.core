@@ -40,7 +40,7 @@ namespace Fluxzy
             IReadOnlyCollection<IPEndPoint> endPoints, FluxzySetting setting)
         {
             var validIpEndPoint = GetValidIpEndPoint(endPoints);
-            var thumbPrint = setting.CaCertificate.GetX509Certificate().Thumbprint; 
+            var caPublicKey = setting.CaCertificate.GetX509Certificate().PublicKey.ExportSubjectPublicKeyInfo();
 
             var address = validIpEndPoint.Address.AddressFamily  == AddressFamily.InterNetworkV6
                 ? $"[{validIpEndPoint.Address}]" : validIpEndPoint.Address.ToString();
@@ -53,10 +53,10 @@ namespace Fluxzy
                 if (chain == null || chain.ChainElements.Count < 1)
                     return false; 
                     
-                var lastChainThumbPrint = 
-                    chain.ChainElements[chain.ChainElements.Count - 1].Certificate.Thumbprint;
-                    
-                return lastChainThumbPrint == thumbPrint;
+                var lastChainPublicKey = chain.ChainElements[chain.ChainElements.Count - 1]
+                                              .Certificate.PublicKey.ExportSubjectPublicKeyInfo();
+
+                return lastChainPublicKey.AsSpan().SequenceEqual(caPublicKey);
             };
 
             return messageHandler;
