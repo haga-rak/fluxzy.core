@@ -7,7 +7,6 @@ using System.Linq;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Fluxzy.Certificates;
 
 namespace Fluxzy.Cli.Commands
 {
@@ -28,6 +27,12 @@ namespace Fluxzy.Cli.Commands
         /// Path of the root CA used by this instance, exported as PEM
         /// </summary>
         public string? CaCertificatePath { get; init; }
+
+        /// <summary>
+        /// The system root certificates followed by the root CA, as PEM. To be used by clients
+        /// that replace their trust store (SSL_CERT_FILE, ...)
+        /// </summary>
+        public string? CaBundlePath { get; init; }
 
         public DateTime StartedAt { get; init; }
 
@@ -63,23 +68,19 @@ namespace Fluxzy.Cli.Commands
     internal sealed class ReadyFile : IDisposable
     {
         private readonly string _path;
-        private readonly string _caCertificatePath;
+        private readonly ExportedCertificateAuthority _certificateAuthority;
 
-        private ReadyFile(string path, string caCertificatePath)
+        private ReadyFile(string path, ExportedCertificateAuthority certificateAuthority)
         {
             _path = path;
-            _caCertificatePath = caCertificatePath;
+            _certificateAuthority = certificateAuthority;
         }
 
         public static ReadyFile Write(
             FileInfo readyFile, string instanceIdentifier,
             IEnumerable<IPEndPoint> endPoints, FluxzySetting setting, FileInfo? outputFile)
         {
-            var caCertificatePath = Path.Combine(Path.GetTempPath(), "fluxzy.cli",
-                $"ca-{instanceIdentifier}.pem");
-
-            Directory.CreateDirectory(Path.GetDirectoryName(caCertificatePath)!);
-            setting.CaCertificate.GetX509Certificate().ExportToPem(caCertificatePath);
+            var certificateAuthority = ExportedCertificateAuthority.Create(setting, instanceIdentifier);
 
             var content = new ReadyFileContent {
                 Pid = Environment.ProcessId,
@@ -91,7 +92,8 @@ namespace Fluxzy.Cli.Commands
                     ? Path.GetFullPath(setting.ArchivingPolicy.Directory!)
                     : null,
                 OutputFile = outputFile?.FullName,
-                CaCertificatePath = caCertificatePath,
+                CaCertificatePath = certificateAuthority.CertificatePath,
+                CaBundlePath = certificateAuthority.BundlePath,
                 StartedAt = DateTime.UtcNow
             };
 
@@ -103,23 +105,13 @@ namespace Fluxzy.Cli.Commands
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(content, ReadyFileContent.JsonOptions));
             File.Move(temporaryPath, readyFile.FullName, true);
 
-            return new ReadyFile(readyFile.FullName, caCertificatePath);
+            return new ReadyFile(readyFile.FullName, certificateAuthority);
         }
 
         public void Dispose()
         {
-            TryDelete(_path);
-            TryDelete(_caCertificatePath);
-        }
-
-        private static void TryDelete(string path)
-        {
-            try {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-                // Nothing more to do when the file is locked or already gone
-            }
+            ExportedCertificateAuthority.TryDelete(_path);
+            _certificateAuthority.Dispose();
         }
     }
 }

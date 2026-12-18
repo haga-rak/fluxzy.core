@@ -12,13 +12,15 @@ namespace Fluxzy.Cli.Commands
 {
     public static class StartCommandOptions
     {
-        public static Option CreateListenInterfaceOption()
+        public static Option CreateListenInterfaceOption(int defaultPort = 44344)
         {
             var listenInterfaceOption = new Option<List<IPEndPoint>>(
                 "--listen-interface",
                 description:
                 "Set up the binding addresses. " +
-                "Default value is \"127.0.0.1:44344\" which will listen to localhost on port 44344. " +
+                (defaultPort == 0
+                    ? "Default value is \"127.0.0.1:0\" which will listen to localhost on a port assigned by the OS. "
+                    : $"Default value is \"127.0.0.1:{defaultPort}\" which will listen to localhost on port {defaultPort}. ") +
                 "0.0.0.0 to listen on all interface with the default port. Use port 0 to let OS assign a random available port." +
                 " Accepts multiple values.",
                 isDefault: true,
@@ -40,7 +42,7 @@ namespace Fluxzy.Cli.Commands
             );
 
             listenInterfaceOption.AddAlias("-l");
-            listenInterfaceOption.SetDefaultValue(new List<IPEndPoint> { new(IPAddress.Loopback, 44344) });
+            listenInterfaceOption.SetDefaultValue(new List<IPEndPoint> { new(IPAddress.Loopback, defaultPort) });
             listenInterfaceOption.Arity = ArgumentArity.OneOrMore;
 
             return listenInterfaceOption;
@@ -65,7 +67,8 @@ namespace Fluxzy.Cli.Commands
             var option = new Option<FileInfo?>(
                 "--ready-file",
                 description: "Write a JSON file once the proxy accepts connections, holding the process id, " +
-                             "the listen endpoints, the output paths and the path of the root CA exported as PEM. " +
+                             "the listen endpoints, the output paths and the paths of the root CA exported as PEM " +
+                             "(alone, and appended to the system root certificates). " +
                              "The file is removed when the session is over",
                 parseArgument: result => new FileInfo(result.Tokens.First().Value));
 

@@ -22,5 +22,22 @@ namespace Fluxzy.Cli.Commands
 
             return (T) context.ParseResult.GetValueForOption(option)!;
         }
+
+        /// <summary>
+        /// Same as <see cref="Value{T}" /> but yields default(T) when the invoked command does not
+        /// declare the option
+        /// </summary>
+        public static T ValueOrDefault<T>(this InvocationContext context, string name)
+        {
+            var command = context.ParseResult.CommandResult.Command;
+
+            var option = command.Options.OfType<Option<T>>().FirstOrDefault(t => t.Name == name);
+
+            if (option == null) {
+                return default!;
+            }
+
+            return (T) context.ParseResult.GetValueForOption(option)!;
+        }
     }
 }

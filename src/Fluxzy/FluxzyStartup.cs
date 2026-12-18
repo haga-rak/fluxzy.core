@@ -48,6 +48,7 @@ namespace Fluxzy.Cli
             var dissectCommandBuilder = new DissectCommandBuilder();
 
             rootCommand.Add(startCommandBuilder.Build(token));
+            rootCommand.Add(new RunCommandBuilder(startCommandBuilder).Build(token));
             rootCommand.Add(certificateCommandBuilder.Build(currentEnvironmentProvider));
             rootCommand.Add(packCommandBuilder.Build());
             rootCommand.Add(dissectCommandBuilder.Build());
