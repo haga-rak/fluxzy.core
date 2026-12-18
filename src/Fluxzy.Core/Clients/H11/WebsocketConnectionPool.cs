@@ -165,6 +165,9 @@ namespace Fluxzy.Clients.H11
             try {
                 var outWriteStream = exchange.Connection.WriteStream;
 
+                // Each direction completes its messages on its own loop. Adding a message and
+                // updating the archive are done under the same lock: the writer serializes this
+                // very list and replaces the exchange file, which two updates cannot do at once.
                 var addLock = new object();
 
                 await using var upReadStream = new WebSocketStream(concatedReadStream, _timingProvider,
@@ -175,9 +178,8 @@ namespace Fluxzy.Clients.H11
                         lock (addLock) {
                             exchange.WebSocketMessages ??= new List<WsMessage>();
                             exchange.WebSocketMessages.Add(wsMessage);
+                            _archiveWriter!.Update(exchange, ArchiveUpdateType.WsMessageReceived, CancellationToken.None);
                         }
-
-                        _archiveWriter!.Update(exchange, ArchiveUpdateType.WsMessageReceived, CancellationToken.None);
                     },
                     wsMessageId => _archiveWriter!.CreateWebSocketResponseContent(exchange.Id, wsMessageId));
 
@@ -189,9 +191,8 @@ namespace Fluxzy.Clients.H11
                         lock (addLock) {
                             exchange.WebSocketMessages ??= new List<WsMessage>();
                             exchange.WebSocketMessages.Add(wsMessage);
+                            _archiveWriter!.Update(exchange, ArchiveUpdateType.WsMessageSent, CancellationToken.None);
                         }
-
-                        _archiveWriter!.Update(exchange, ArchiveUpdateType.WsMessageSent, CancellationToken.None);
                     },
                     wsMessageId => _archiveWriter!.CreateWebSocketRequestContent(exchange.Id, wsMessageId));
 

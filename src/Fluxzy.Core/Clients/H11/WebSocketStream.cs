@@ -15,6 +15,9 @@ namespace Fluxzy.Clients.H11
     /// </summary>
     public class WebSocketStream : Stream
     {
+        // 2 bytes, 8 bytes of extended payload length and 4 bytes of masking key
+        private const int MaxFrameHeaderLength = 14;
+
         private readonly Stream _innerStream;
         private readonly int _maxBufferedWsMessage = 1024;
         private readonly Action<WsMessage> _onMessage;
@@ -22,6 +25,10 @@ namespace Fluxzy.Clients.H11
         private readonly Pipe _pipe;
         private readonly Task _runningTask;
         private readonly ITimingProvider _timingProvider;
+
+        // Set when the capture loop stopped on an error. What is read is then no longer
+        // copied to the pipe, as nothing reads it anymore.
+        private volatile bool _captureStopped;
 
         private WsMessage? _current;
 
@@ -57,6 +64,32 @@ namespace Fluxzy.Clients.H11
 
         private async Task InitRead()
         {
+            try {
+                await CaptureLoop().ConfigureAwait(false);
+            }
+            catch (Exception) {
+                // The capture is a copy of what goes through this stream. When it fails, for
+                // instance because a message content file cannot be created, the following
+                // frames cannot be parsed anymore, so it stops. The stream itself must keep
+                // working: completing the reader releases a read waiting on a full pipe.
+                _captureStopped = true;
+                await _pipe.Reader.CompleteAsync().ConfigureAwait(false);
+            }
+        }
+
+        private void Notify(WsMessage message)
+        {
+            try {
+                _onMessage(message);
+            }
+            catch (Exception) {
+                // A message that could not be reported must not end the capture of the
+                // following ones.
+            }
+        }
+
+        private async Task CaptureLoop()
+        {
             while (true) {
                 if (!_pipe.Reader.TryRead(out var readResult))
                     readResult = await _pipe.Reader.ReadAsync().ConfigureAwait(false);
@@ -70,8 +103,10 @@ namespace Fluxzy.Clients.H11
                 WsFrame wsFrame = default;
 
                 if ((headerLength = TryReadWsFrameHeader(ref buffer, ref wsFrame)) < 0) {
-                    // Not enough data to complete the header — wait for more.
-                    _pipe.Reader.AdvanceTo(buffer.Start);
+                    // Not enough data to complete the header — wait for more. Everything is
+                    // marked as examined, otherwise the next read returns the same bytes at once
+                    // and the loop spins without ever waiting for the rest of the header.
+                    _pipe.Reader.AdvanceTo(buffer.Start, buffer.End);
 
                     // Writer has finished and the residual bytes can't form a header,
                     // so no more frames are coming. Drain done.
@@ -92,7 +127,7 @@ namespace Fluxzy.Clients.H11
                     await immediateMessage.AddFrame(wsFrame, _maxBufferedWsMessage, _pipe.Reader, _outStream, CancellationToken.None)
                                           .ConfigureAwait(false);
                     immediateMessage.MessageEnd = _timingProvider.Instant();
-                    _onMessage(immediateMessage);
+                    Notify(immediateMessage);
 
                     continue;
                 }
@@ -107,7 +142,7 @@ namespace Fluxzy.Clients.H11
 
                 if (wsFrame.FinalFragment) {
                     _current.MessageEnd = _timingProvider.Instant();
-                    _onMessage(_current);
+                    Notify(_current);
                     _current = null;
                 }
             }
@@ -118,7 +153,14 @@ namespace Fluxzy.Clients.H11
             if (sequence.Length < 2)
                 return -1;
 
-            var buffer = sequence.FirstSpan;
+            // A header may be split across several segments of the pipe, so it is read from
+            // a copy of the first bytes of the sequence and never from its first segment only.
+            Span<byte> headerBytes = stackalloc byte[MaxFrameHeaderLength];
+            var available = (int) Math.Min(sequence.Length, MaxFrameHeaderLength);
+
+            sequence.Slice(0, available).CopyTo(headerBytes);
+
+            ReadOnlySpan<byte> buffer = headerBytes.Slice(0, available);
 
             wsFrame.FinalFragment = (buffer[0] & 0x80) > 0;
 
@@ -175,7 +217,9 @@ namespace Fluxzy.Clients.H11
         public override int Read(byte[] buffer, int offset, int count)
         {
             var readCount = _innerStream.Read(buffer, offset, count);
-            _pipe.Writer.Write(new ReadOnlySpan<byte>(buffer).Slice(offset, readCount));
+
+            if (!_captureStopped)
+                _pipe.Writer.Write(new ReadOnlySpan<byte>(buffer).Slice(offset, readCount));
 
             return readCount;
         }
@@ -183,6 +227,9 @@ namespace Fluxzy.Clients.H11
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = new())
         {
             var read = await _innerStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+            if (_captureStopped)
+                return read;
 
             _pipe.Writer.Write(buffer.Span.Slice(0, read));
             await _pipe.Writer.FlushAsync(cancellationToken).ConfigureAwait(false);
