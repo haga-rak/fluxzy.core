@@ -94,6 +94,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateSkipRemoteCertificateValidation());
             command.AddOption(StartCommandOptions.CreateSkipSslOption());
             command.AddOption(StartCommandOptions.CreateBouncyCastleOption());
+            command.AddOption(StartCommandOptions.CreatePlatformAeadOption());
             command.AddOption(StartCommandOptions.CreateTcpDumpOption());
             command.AddOption(StartCommandOptions.CreateOutOfProcCaptureOption());
             command.AddOption(StartCommandOptions.CreateCaptureLoopbackOption());

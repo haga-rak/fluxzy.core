@@ -72,6 +72,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateSkipRemoteCertificateValidation());
             command.AddOption(StartCommandOptions.CreateSkipSslOption());
             command.AddOption(StartCommandOptions.CreateBouncyCastleOption());
+            command.AddOption(StartCommandOptions.CreatePlatformAeadOption());
             command.AddOption(StartCommandOptions.CreateTcpDumpOption());
             command.AddOption(StartCommandOptions.CreateOutOfProcCaptureOption());
             command.AddOption(StartCommandOptions.CreateCaptureLoopbackOption());
@@ -162,6 +163,7 @@ namespace Fluxzy.Cli.Commands
             var outOfProcCapture = invocationContext.Value<bool>("external-capture");
             var captureLoopback = invocationContext.Value<bool>("capture-loopback");
             var bouncyCastle = invocationContext.Value<bool>("bouncy-castle");
+            var platformAead = invocationContext.ValueOrDefault<bool>("platform-aead");
             var requestBuffer = invocationContext.Value<int?>("request-buffer");
             var maxConnectionPerHost = invocationContext.Value<int>("max-upstream-connection");
             var count = invocationContext.ValueOrDefault<int?>("max-capture-count");
@@ -188,6 +190,9 @@ namespace Fluxzy.Cli.Commands
 
             if (captureLoopback)
                 FluxzySharedSetting.CaptureLoopbackTraffic = true;
+
+            if (platformAead)
+                FluxzySharedSetting.BouncyCastleUsePlatformAead = true;
 
             var invokeCancellationToken = invocationContext.GetCancellationToken();
 
