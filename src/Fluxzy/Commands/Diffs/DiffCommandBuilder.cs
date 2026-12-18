@@ -27,9 +27,11 @@ namespace Fluxzy.Cli.Commands.Diffs
                 "a", "The reference capture: a fluxzy archive, a HAR or SAZ file, or a dump directory");
 
             var secondArgument = new Argument<string?>(
-                "b", () => null,
+                "b",
                 "The capture to compare to the reference. Can be left out with --id, to compare two " +
-                "exchanges of the same capture");
+                "exchanges of the same capture") {
+                Arity = ArgumentArity.ZeroOrOne
+            };
 
             var idOption = new Option<string?>(
                 "--id",

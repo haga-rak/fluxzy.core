@@ -113,8 +113,11 @@ Commands:
   run <command>                           Run a command through a capturing session that ends when the command exits
   stop <ready-file>                       End a capturing session started with --ready-file and wait until it is over
   cert, certificate                       Manage root certificates used by the fluxzy
-  pack <input-directory> <output-file>    Export a fluxzy result directory to a specific archive format
-  dis, dissect <input-file-or-directory>  Read content of a previously captured archive file or directory.
+  pack <input-directory> <output-file>    Export a fluxzy result directory to a specific archive format, or convert
+                                          an archive file to another format
+  dis, dissect <input-file-or-directory>  Read content of a previously captured file or directory.
+  diff <a> <b>                            Compare two captures, or two exchanges with --id
+  replay <input-file-or-directory>        Send the requests of a capture again and record the new exchanges
 ```  
 </details>
 
@@ -222,6 +225,44 @@ fluxzy stop ready.json   # returns once capture.fxzy is packed
 
 `--timeout` and `--idle-timeout` end a session on their own, `--watch-rules` applies the rule file again
 when it changes, and `--ndjson` prints each exchange as a JSON line while the session runs.
+</details>
+
+<details>
+    <summary>Reading a capture</summary>
+
+`dissect` reads a fluxzy archive, a dump directory, a HAR or a SAZ file. Filters combine, `--sort` orders the
+result, and the output is a format string, JSON (`--json`) or one JSON object per line (`--ndjson`):
+
+```bash
+# The five slowest calls to an API that answered with an error
+fluxzy dissect capture.fxzy --host "api.*" --status 4xx,5xx --sort duration:desc --limit 5 --ndjson
+
+# Exchanges mentioning a text in their url, headers or decoded bodies
+fluxzy dissect capture.fxzy --grep "invalid_token" -f "{id} {status} {url}"
+
+# One exchange as a curl command, the messages of a websocket, a gRPC body
+fluxzy dissect capture.fxzy -i 12 -f "{curl}"
+fluxzy dissect capture.fxzy -i 13 -f "{ws-messages}"
+fluxzy dissect capture.fxzy -i 14 -f "{response-body-proto}"
+
+# Overview, with a breakdown by endpoint
+fluxzy dissect summary capture.fxzy --group-by path
+```
+
+Run `fluxzy dissect --help` for the whole list of filters and format values.
+
+Two captures can be compared, and a capture can be sent again:
+
+```bash
+fluxzy replay capture.fxzy -o replayed.fxzy
+fluxzy diff capture.fxzy replayed.fxzy
+
+# Two exchanges of one capture
+fluxzy diff capture.fxzy --id 12,34
+
+# From one format to another
+fluxzy pack capture.fxzy capture.har
+```
 </details>
 
 <details>
