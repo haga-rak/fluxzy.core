@@ -14,10 +14,11 @@ namespace Fluxzy.Rules.Filters.RequestFilters
     )]
     public class HasCookieOnRequestFilter : StringFilter
     {
-        public HasCookieOnRequestFilter(string cookieName, string pattern)
+        // The parameters carry the names of the properties: the JSON deserializer binds them by name
+        public HasCookieOnRequestFilter(string name, string pattern)
             : base(pattern)
         {
-            Name = cookieName;
+            Name = name;
         }
 
         [FilterDistinctive(Description = "Cookie name", DefaultValue = "")]
