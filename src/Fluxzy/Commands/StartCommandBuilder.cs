@@ -98,6 +98,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateProtoDirectoryOption());
             command.AddOption(StartCommandOptions.CreateTraceOption());
             command.AddOption(StartCommandOptions.CreateSkipInternalRulesOption());
+            command.AddOption(StartCommandOptions.CreateReadyFileOption());
 
             command.SetHandler(context => Run(context, cancellationToken));
 
@@ -144,6 +145,7 @@ namespace Fluxzy.Cli.Commands
             var protoDirectories = invocationContext.Value<List<string>>("proto-dir");
             var traceMode = invocationContext.Value<TraceMode>("trace");
             var skipInternalRules = invocationContext.Value<bool>("skip-internal-rules");
+            var readyFileInfo = invocationContext.Value<FileInfo?>("ready-file");
 
             FluxzySharedSetting.Use528 = !use502;
 
@@ -321,6 +323,11 @@ namespace Fluxzy.Cli.Commands
 
             using var loggerFactory = CreateTraceLoggerFactory(traceMode);
 
+            // Removed last, after packing: a missing ready file means the session is fully over
+            ReadyFile? readyFile = null;
+
+            try {
+
             // Scope owns the out-of-proc capture subprocess lifetime. It must be disposed
             // BEFORE PackDirectoryToFile runs so the subprocess closes its pcapng FileStreams
             // and flushes all buffered packet data to disk; otherwise small captures can sit
@@ -356,6 +363,11 @@ namespace Fluxzy.Cli.Commands
 
                         invocationContext.Console.Out.WriteLine(
                             $"Registered as system proxy on {setting.BoundHost}:{setting.ListenPort}");
+                    }
+
+                    if (readyFileInfo != null) {
+                        readyFile = ReadyFile.Write(readyFileInfo, _instanceIdentifier, endPoints,
+                            proxyStartUpSetting, outFileInfo);
                     }
 
                     if (prettyOutput)
@@ -426,6 +438,11 @@ namespace Fluxzy.Cli.Commands
                     outFileInfo.FullName);
 
                 invocationContext.Console.WriteLine("Packing output done.");
+            }
+
+            }
+            finally {
+                readyFile?.Dispose();
             }
         }
 

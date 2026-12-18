@@ -60,6 +60,21 @@ namespace Fluxzy.Cli.Commands
             return option;
         }
 
+        public static Option CreateReadyFileOption()
+        {
+            var option = new Option<FileInfo?>(
+                "--ready-file",
+                description: "Write a JSON file once the proxy accepts connections, holding the process id, " +
+                             "the listen endpoints, the output paths and the path of the root CA exported as PEM. " +
+                             "The file is removed when the session is over",
+                parseArgument: result => new FileInfo(result.Tokens.First().Value));
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
         public static Option CreateDumpToFolderOption()
         {
             var option = new Option<DirectoryInfo>(
