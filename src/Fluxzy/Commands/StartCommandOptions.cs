@@ -246,6 +246,19 @@ namespace Fluxzy.Cli.Commands
             return option;
         }
 
+        public static Option CreatePlatformAeadOption()
+        {
+            var option = new Option<bool>(
+                "--platform-aead",
+                "With --bouncy-castle, encrypt and decrypt AES-GCM and ChaCha20-Poly1305 records with the " +
+                "platform crypto provider instead of Bouncy Castle");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
         public static Option CreateSkipCertInstallOption()
         {
             var option = new Option<bool>(
