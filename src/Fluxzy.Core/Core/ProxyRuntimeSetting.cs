@@ -8,6 +8,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Filters;
@@ -153,6 +154,13 @@ namespace Fluxzy.Core
         public int ProxyListenPort { get; set; }
 
         public Guid ProxyInstanceId { get; }
+
+        /// <summary>
+        ///     Whether the active rules need the ClientHello of the clients, and how early.
+        ///     Follows the rules when they are updated at runtime.
+        /// </summary>
+        public ClientHelloCaptureMode ClientHelloCapture =>
+            _partitionedRules?.ClientHelloCapture ?? ClientHelloCaptureMode.None;
 
         public ProxyConfiguration?  GetInternalProxyAuthentication()
         {

@@ -10,6 +10,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Logging;
 using Fluxzy.Misc.Streams;
 using Microsoft.Extensions.Logging;
@@ -41,27 +42,47 @@ namespace Fluxzy.Core
             return data[0] == 0x16;
         }
 
+        /// <param name="stream">The connection with the client.</param>
+        /// <param name="host">The host to impersonate.</param>
+        /// <param name="context"></param>
+        /// <param name="token"></param>
+        /// <param name="clientHello">
+        ///     The first bytes of the client when they were already read. Its stream then replaces
+        ///     <paramref name="stream" />. A result without data is ignored.
+        /// </param>
         public async Task<SecureConnectionUpdateResult> AuthenticateAsServer(
-            Stream stream, string host, ExchangeContext context, CancellationToken token)
+            Stream stream, string host, ExchangeContext context, CancellationToken token,
+            ClientHelloReadResult? clientHello = null)
         {
-            var buffer = new byte[1];
-            var originalStream = stream;
+            Stream handshakeStream;
 
-            if (stream is NetworkStream networkStream && networkStream.DataAvailable) {
-                networkStream.ReadExact(buffer);
+            if (clientHello is { HasData: true }) {
+                if (!clientHello.IsTlsHandshake) {
+                    // This is a regular CONNECT request without SSL
+                    return new SecureConnectionUpdateResult(false, clientHello.Stream, clientHello.Stream);
+                }
+
+                handshakeStream = clientHello.Stream;
             }
             else {
-                await stream.ReadExactAsync(buffer, token).ConfigureAwait(false);
+                var buffer = new byte[1];
+
+                if (stream is NetworkStream networkStream && networkStream.DataAvailable) {
+                    networkStream.ReadExact(buffer);
+                }
+                else {
+                    await stream.ReadExactAsync(buffer, token).ConfigureAwait(false);
+                }
+
+                if (!DetectTlsClientHello(buffer)) {
+                    // This is a regular CONNECT request without SSL
+                    return new SecureConnectionUpdateResult(false, new CombinedReadonlyStream(false, buffer, stream), stream);
+                }
+
+                handshakeStream = new RecomposedStream(new CombinedReadonlyStream(false, buffer, stream), stream);
             }
 
-            if (!DetectTlsClientHello(buffer)) {
-                // This is a regular CONNECT request without SSL
-                return new SecureConnectionUpdateResult(false, new CombinedReadonlyStream(false, buffer, stream), stream);
-            }
-
-            stream = new CombinedReadonlyStream(false, buffer, stream);
-
-            var secureStream = new SslStream(new RecomposedStream(stream, originalStream), false);
+            var secureStream = new SslStream(handshakeStream, false);
 
             X509Certificate2 certificate;
 
@@ -110,13 +131,15 @@ namespace Fluxzy.Core
                     };
             }
 
-            return new SecureConnectionUpdateResult(true, secureStream, secureStream, secureStream.NegotiatedApplicationProtocol);
+            return new SecureConnectionUpdateResult(true, secureStream, secureStream,
+                secureStream.NegotiatedApplicationProtocol, clientHello?.Fingerprint);
         }
     }
 
     internal record SecureConnectionUpdateResult(
         bool IsSsl, Stream InStream, Stream OutStream,
-        SslApplicationProtocol NegotiatedApplicationProtocol = default)
+        SslApplicationProtocol NegotiatedApplicationProtocol = default,
+        TlsClientHelloFingerprint? ClientHello = null)
     {
         public bool IsSsl { get; } = IsSsl;
 
@@ -125,5 +148,10 @@ namespace Fluxzy.Core
         public Stream OutStream { get; } = OutStream;
 
         public SslApplicationProtocol NegotiatedApplicationProtocol { get; } = NegotiatedApplicationProtocol;
+
+        /// <summary>
+        ///     The fingerprint of the ClientHello, when it was collected.
+        /// </summary>
+        public TlsClientHelloFingerprint? ClientHello { get; } = ClientHello;
     }
 }
