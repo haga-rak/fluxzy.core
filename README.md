@@ -118,6 +118,7 @@ Commands:
   dis, dissect <input-file-or-directory>  Read content of a previously captured file or directory.
   diff <a> <b>                            Compare two captures, or two exchanges with --id
   replay <input-file-or-directory>        Send the requests of a capture again and record the new exchanges
+  rule                                    List the filters and actions of rule files, check a rule file
 ```  
 </details>
 
@@ -262,6 +263,27 @@ fluxzy diff capture.fxzy --id 12,34
 
 # From one format to another
 fluxzy pack capture.fxzy capture.har
+```
+</details>
+
+<details>
+    <summary>Writing a rule file</summary>
+
+The filters and actions are described by the CLI itself, and a rule file can be checked before it is used:
+
+```bash
+# What exists, and how one is written
+fluxzy rule list --search cookie
+fluxzy rule describe setRequestCookieAction
+
+# Is this file right? Exits with 1 when it is not
+fluxzy rule validate rule.yaml
+
+# Which exchanges of a capture would each rule select?
+fluxzy rule test rule.yaml capture.fxzy
+
+# JSON schema of the rule file, for completion in a YAML editor
+fluxzy rule schema > fluxzy-rule.schema.json
 ```
 </details>
 
