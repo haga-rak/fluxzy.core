@@ -50,9 +50,9 @@ namespace Fluxzy.Utils.Curl
                 result.AddOption("-H", $"x-fluxzy-live-edit: true");
             }
 
-            using var requestBodyStream = archiveReader.GetRequestBody(exchange.Id);
+            using var requestBodyStream = AsSeekable(archiveReader.GetRequestBody(exchange.Id));
 
-            if (requestBodyStream != null && requestBodyStream.CanSeek && requestBodyStream.Length > 0) {
+            if (requestBodyStream != null && requestBodyStream.Length > 0) {
                 if (requestBodyStream.Length > 1024 * 8) {
                     // We put file on temp 
                     AddBinaryPayload(result, requestBodyStream);
@@ -72,6 +72,27 @@ namespace Fluxzy.Utils.Curl
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// The body of an archive file comes as a forward only stream, while its length
+        /// decides how it is passed to curl
+        /// </summary>
+        private static Stream? AsSeekable(Stream? stream)
+        {
+            if (stream == null || stream.CanSeek) {
+                return stream;
+            }
+
+            using (stream) {
+                var buffered = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite,
+                    FileShare.None, 16 * 1024, FileOptions.DeleteOnClose);
+
+                stream.CopyTo(buffered);
+                buffered.Position = 0;
+
+                return buffered;
+            }
         }
 
         private void AddBinaryPayload(CurlCommandResult result, Stream requestBodyStream)

@@ -461,7 +461,8 @@ namespace Fluxzy.Cli.Commands
                              " The default value is \"{id} - {url} - {status}\"\r\n" +
                              $"Possible format values are : {string.Join(", ", FormatterRegistration.Indicators)}.\r\n" +
                              "Use this option to extract specific part of an exchange. Example: \"{response-body}\" for response body content, ...\r\n" +
-                             "{request-header:Name} and {response-header:Name} select a single header.",
+                             "{request-header:Name} and {response-header:Name} select a single header.\r\n" +
+                             "{curl} gives the request as a curl command for a POSIX shell, {curl-cmd} for cmd.exe.",
                 getDefaultValue: () => defaultFormatValue) {
                 Arity = ArgumentArity.ZeroOrOne
             };

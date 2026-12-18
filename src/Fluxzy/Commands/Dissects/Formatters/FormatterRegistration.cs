@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using Fluxzy.Utils.Curl;
 
 namespace Fluxzy.Cli.Commands.Dissects.Formatters
 {
@@ -30,7 +31,9 @@ namespace Fluxzy.Cli.Commands.Dissects.Formatters
                 new RequestHeaderFormatter(),
                 new ResponseHeaderFormatter(),
                 new PcapFormatter(),
-                new PcapRawFormatter()
+                new PcapRawFormatter(),
+                new CurlFormatter("curl", CommandLineVariant.Bash),
+                new CurlFormatter("curl-cmd", CommandLineVariant.Cmd)
             }.Concat(MetaFormatters.All()).ToList();
 
         public static IReadOnlyCollection<string> Indicators { get; } = Formatters.Select(s => s.Indicator)
