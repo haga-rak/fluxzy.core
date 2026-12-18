@@ -17,7 +17,8 @@ namespace Fluxzy.Tests.Cases
         [InlineData(false)]
         public async Task Validate_Expired_Ssl(bool useBouncyCastle)
         {
-            var response = await Run("https://expired.badssl.com/", useBouncyCastle);
+            await using var server = BadCertificateTlsServer.Start(BadCertificateKind.Expired);
+            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle);
 
             Assert.Equal(528, (int) response.StatusCode);
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertExpired);
@@ -28,7 +29,8 @@ namespace Fluxzy.Tests.Cases
         [InlineData(false)]
         public async Task Validate_Wrong_Host(bool useBouncyCastle)
         {
-            var response = await Run("https://wrong.host.badssl.com/", useBouncyCastle);
+            await using var server = BadCertificateTlsServer.Start(BadCertificateKind.WrongHost);
+            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle);
 
             Assert.Equal(528, (int) response.StatusCode);
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertHostnameMismatch);
@@ -40,7 +42,8 @@ namespace Fluxzy.Tests.Cases
         [Fact]
         public async Task Validate_Untrusted_Root_Os()
         {
-            var response = await Run("https://untrusted-root.badssl.com/", useBouncyCastle: false);
+            await using var server = BadCertificateTlsServer.Start(BadCertificateKind.UntrustedIssuer);
+            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle: false);
 
             Assert.Equal(528, (int) response.StatusCode);
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertUntrusted);
@@ -49,7 +52,8 @@ namespace Fluxzy.Tests.Cases
         [Fact]
         public async Task Validate_Self_Signed_Os()
         {
-            var response = await Run("https://self-signed.badssl.com/", useBouncyCastle: false);
+            await using var server = BadCertificateTlsServer.Start(BadCertificateKind.SelfSigned);
+            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle: false);
 
             Assert.Equal(528, (int) response.StatusCode);
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertUntrusted);
@@ -125,7 +129,7 @@ namespace Fluxzy.Tests.Cases
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsHandshakeFailure);
         }
 
-        // Several cases reach a remote host whose TCP connect stalls now and then. A fresh
+        // Some cases reach a remote host whose TCP connect stalls now and then. A fresh
         // attempt usually connects at once, so a short timeout with retries beats a long wait.
         private const int MaxAttempts = 3;
 
