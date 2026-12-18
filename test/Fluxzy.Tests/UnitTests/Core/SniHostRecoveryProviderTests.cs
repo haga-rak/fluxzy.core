@@ -15,7 +15,7 @@ using Fluxzy.Clients;
 using Fluxzy.Core;
 using Fluxzy.Core.Socks5;
 using Fluxzy.Rules;
-using Fluxzy.Tests.UnitTests.Ssl;
+using Fluxzy.Tests.UnitTests.ClientHello;
 using Xunit;
 
 namespace Fluxzy.Tests.UnitTests.Core
@@ -224,7 +224,7 @@ namespace Fluxzy.Tests.UnitTests.Core
         private static Func<Stream, CancellationToken, Task<IDisposable?>> RawClientHello(string serverName)
         {
             return async (clientStream, token) => {
-                await clientStream.WriteAsync(TlsClientHelloParserTests.BuildClientHello(serverName), token);
+                await clientStream.WriteAsync(ClientHelloBytes.HelloRecord(serverName), token);
                 return null;
             };
         }
