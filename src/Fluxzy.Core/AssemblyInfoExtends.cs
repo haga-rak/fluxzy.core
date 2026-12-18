@@ -14,6 +14,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Fluxzy.Core.Pcap")]
 [assembly: InternalsVisibleTo("Fluxzy.Exec")]
 [assembly: InternalsVisibleTo("Fluxzy.Benchmarks")]
+[assembly: InternalsVisibleTo("Fluxzy.Tools.DocGen")]
 
 // ReSharper disable once CheckNamespace
 namespace System.Runtime.CompilerServices

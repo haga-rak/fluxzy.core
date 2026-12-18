@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Text.Json;
 using Fluxzy.Clients.Ssl;
 using Fluxzy.Rules;
+using Fluxzy.Rules.Documentation;
 using Fluxzy.Rules.Filters;
 using Action = Fluxzy.Rules.Action;
 
@@ -76,11 +77,7 @@ namespace Fluxzy.Tools.DocGen
 
             var outDirectory = filterDirectory.FullName;
 
-            var targets = typeof(Filter).Assembly.GetTypes()
-                                        .Where(t =>
-                                            t.IsSubclassOf(typeof(Filter)) &&
-                                            t.GetCustomAttribute<FilterMetaDataAttribute>()?.NotSelectable == false)
-                                        .ToList();
+            var targets = RuleCatalog.GetFilterTypes();
 
             foreach (var target in targets) {
                 docBuilder.BuildFilter(outDirectory, target, items);
@@ -98,11 +95,7 @@ namespace Fluxzy.Tools.DocGen
 
             var outDirectory = actionDirectory.FullName;
 
-            var targets = typeof(Action).Assembly.GetTypes()
-                                        .Where(t =>
-                                            t.IsSubclassOf(typeof(Action)) &&
-                                            t.GetCustomAttribute<ActionMetadataAttribute>() != null)
-                                        .ToList();
+            var targets = RuleCatalog.GetActionTypes();
 
             foreach (var target in targets) {
                 docBuilder.BuildAction(outDirectory, target, items);

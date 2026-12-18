@@ -60,7 +60,7 @@ namespace Fluxzy.Validators
             if (outOfScopeRules.Any()) {
                 yield return new ValidationResult(
                     ValidationRuleLevel.Warning,
-                    $"{outOfScopeRules} action(s) will be ignored because they are out of scope (filter can only be evaluated " +
+                    $"{outOfScopeRules.Count} action(s) will be ignored because they are out of scope (filter can only be evaluated " +
                     $"after the action scope): {allNames}",
                     GetType().Name
                 );

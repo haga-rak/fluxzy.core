@@ -136,6 +136,7 @@ Commands:
   dis, dissect <input-file-or-directory>  Read a previously captured archive
   diff <a> <b>                            Compare two captures or two exchanges
   replay <input-file-or-directory>        Send the requests of a capture again
+  rule                                    List filters and actions, check a rule file
 ```
 
 Run `fluxzy start --help` for the full list of options.

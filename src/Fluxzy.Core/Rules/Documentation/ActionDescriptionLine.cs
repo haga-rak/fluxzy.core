@@ -1,8 +1,8 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
-namespace Fluxzy.Tools.DocGen
+namespace Fluxzy.Rules.Documentation
 {
-    public class ActionDescriptionLine
+    internal class ActionDescriptionLine
     {
         public ActionDescriptionLine(string propertyName, string type, string description, string defaultValue)
         {

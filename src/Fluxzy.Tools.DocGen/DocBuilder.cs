@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using Fluxzy.Rules;
+using Fluxzy.Rules.Documentation;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Filters;
 using Fluxzy.Utils;
@@ -16,7 +17,7 @@ namespace Fluxzy.Tools.DocGen
     /// <summary>
     ///     Build filters and rules markdown documentation
     /// </summary>
-    public class DocBuilder
+    internal class DocBuilder
     {
         private static readonly string[] HeaderNames = { "Property", "Type", "Description", "DefaultValue" };
         private static readonly string[] HeaderAlignments = { ":-------", ":-------", ":-------", "--------" };
