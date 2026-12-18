@@ -211,6 +211,20 @@ namespace Fluxzy.Misc
         }
 
         /// <summary>
+        /// Name of the environment variable that, when set to "1" or "true", prevents fluxzy from
+        /// asking for privileges (pkexec prompt, sudo) on Linux. Features that need them fail instead.
+        /// </summary>
+        internal const string NoElevationEnvironmentVariable = "FLUXZY_NO_ELEVATION";
+
+        internal static bool IsElevationDisabled()
+        {
+            var value = Environment.GetEnvironmentVariable(NoElevationEnvironmentVariable);
+
+            return string.Equals(value, "1", StringComparison.Ordinal)
+                   || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// Replaces the built-in macOS elevation flow when set. Ignored on other platforms.
         /// </summary>
         public static IOsxElevationLauncher? OsxElevationLauncher { get; set; }
@@ -267,14 +281,22 @@ namespace Fluxzy.Misc
             // readable file — in that case we shell out to `sudo -S` and feed the password
             // from the file. Used primarily by tests to bypass the interactive pkexec prompt.
 
+            // FLUXZY_NO_ELEVATION=1 forbids any attempt to gain privileges: no sudo, no pkexec
+            // prompt. The command only runs when the current process is already able to.
+
+            var noElevation = IsElevationDisabled();
             var passwordFile = Environment.GetEnvironmentVariable("FLUXZY_SUDO_PASSWORD_FILE");
 
-            if (!string.IsNullOrEmpty(passwordFile) && File.Exists(passwordFile)) {
+            if (!noElevation && !string.IsNullOrEmpty(passwordFile) && File.Exists(passwordFile)) {
                 return await StartWithSudoPasswordFile(commandName, args, passwordFile,
                     redirectStdOut, redirectStandardError);
             }
 
             var canElevated = await ProcessUtilX.HasCaptureCapabilities() || await ProcessUtilX.CanElevated();
+
+            if (!canElevated && noElevation)
+                return null;
+
             var execCommandName = canElevated ? commandName : "pkexec";
             var execArgs = canElevated ? fullArgs : $"\"{commandName}\" {fullArgs}";
 

@@ -10,7 +10,7 @@ namespace Fluxzy.Tests.UnitTests.Keylogs
 {
     public class SslKeyLoggingTests : WithRuleOptionBase
     {
-        [Fact]
+        [RequiresElevationFact]
         public async Task ValidateSslKeyLogExists()
         {
             var url = "https://www.fluxzy.io/favicon.ico";

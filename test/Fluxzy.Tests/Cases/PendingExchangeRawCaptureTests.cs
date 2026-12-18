@@ -22,7 +22,7 @@ namespace Fluxzy.Tests.Cases
     [Collection("RUNS_RAW_CAPTURE")]
     public class PendingExchangeRawCaptureTests
     {
-        [Theory]
+        [RequiresElevationTheory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task Unanswered_Request_Keeps_Raw_Capture(bool useBouncyCastle)

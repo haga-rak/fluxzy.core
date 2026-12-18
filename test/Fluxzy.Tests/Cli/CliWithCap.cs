@@ -24,7 +24,7 @@ namespace Fluxzy.Tests.Cli
             }
         }
 
-        [Theory]
+        [RequiresElevationTheory]
         [MemberData(nameof(GetSingleRequestParametersNoDecrypt))]
         public async Task Run(string proto, CaptureType rawCap, bool @out, bool rule)
         {

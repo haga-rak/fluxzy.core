@@ -22,7 +22,7 @@ namespace Fluxzy.Tests.Cases
     [Collection("RUNS_RAW_CAPTURE")]
     public class CurlFaviconRawCaptureTests
     {
-        [Fact]
+        [RequiresElevationFact]
         public async Task Curl_Favicon_With_Pcap_Extracts_Capture_Next_To_Fxzy()
         {
             var outDirectory = Path.Combine("Drop", $"curl-favicon-capture-{Guid.NewGuid()}");
@@ -38,7 +38,7 @@ namespace Fluxzy.Tests.Cases
             Assert.Contains("AS", tcpFlags);
         }
 
-        [Fact]
+        [RequiresElevationFact]
         public async Task Sequential_Connections_Each_Keep_Their_Handshake_While_Previous_Writer_Lingers()
         {
             var outDirectory = Path.Combine("Drop", $"curl-favicon-sequential-{Guid.NewGuid()}");
