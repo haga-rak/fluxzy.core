@@ -98,6 +98,8 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateTraceOption());
             command.AddOption(StartCommandOptions.CreateSkipInternalRulesOption());
             command.AddOption(StartCommandOptions.CreateReadyFileOption());
+            command.AddOption(StartCommandOptions.CreateTimeoutOption());
+            command.AddOption(StartCommandOptions.CreateIdleTimeoutOption());
 
             command.SetHandler(context => Run(context, cancellationToken));
 
@@ -171,6 +173,8 @@ namespace Fluxzy.Cli.Commands
             var traceMode = invocationContext.Value<TraceMode>("trace");
             var skipInternalRules = invocationContext.Value<bool>("skip-internal-rules");
             var readyFileInfo = invocationContext.ValueOrDefault<FileInfo?>("ready-file");
+            var timeout = invocationContext.Value<int?>("timeout");
+            var idleTimeout = invocationContext.Value<int?>("idle-timeout");
 
             FluxzySharedSetting.Use528 = !use502;
 
@@ -394,10 +398,15 @@ namespace Fluxzy.Cli.Commands
                             proxyStartUpSetting, outFileInfo);
                     }
 
+                    await using var stopConditions = new SessionStopConditions(proxy, linkedTokenSource,
+                        timeout == null ? null : TimeSpan.FromSeconds(timeout.Value),
+                        idleTimeout == null ? null : TimeSpan.FromSeconds(idleTimeout.Value),
+                        readyFileInfo == null ? null : SessionStopConditions.GetStopFilePath(readyFileInfo.FullName));
+
                     try {
                         if (sessionOptions.Body != null) {
                             var session = new CaptureSession(proxy, endPoints, proxyStartUpSetting,
-                                _instanceIdentifier, status, console.Error);
+                                _instanceIdentifier, status, console.Error, () => stopConditions.StopReason);
 
                             await sessionOptions.Body(session, cancellationToken);
                         }
@@ -423,6 +432,10 @@ namespace Fluxzy.Cli.Commands
                     catch (OperationCanceledException) {
                     }
                     finally {
+                        if (stopConditions.StopReason != null) {
+                            status.WriteLine($"Stopping, {stopConditions.StopReason}");
+                        }
+
                         if (registerAsSystemProxy) {
                             try {
                                 await systemProxyManager.UnRegister();

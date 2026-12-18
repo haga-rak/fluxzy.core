@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -69,13 +70,54 @@ namespace Fluxzy.Cli.Commands
                 description: "Write a JSON file once the proxy accepts connections, holding the process id, " +
                              "the listen endpoints, the output paths and the paths of the root CA exported as PEM " +
                              "(alone, and appended to the system root certificates). " +
-                             "The file is removed when the session is over",
+                             "The file is removed when the session is over. " +
+                             "`fluxzy stop <ready-file>` ends the session from another process",
                 parseArgument: result => new FileInfo(result.Tokens.First().Value));
 
             option.Arity = ArgumentArity.ExactlyOne;
             option.SetDefaultValue(null);
 
             return option;
+        }
+
+        public static Option CreateTimeoutOption()
+        {
+            var option = new Option<int?>(
+                "--timeout",
+                description: "End the session after this many seconds",
+                parseArgument: result => ParsePositiveSeconds(result));
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
+        public static Option CreateIdleTimeoutOption()
+        {
+            var option = new Option<int?>(
+                "--idle-timeout",
+                description: "End the session when no exchange is in progress and none happened for " +
+                             "this many seconds",
+                parseArgument: result => ParsePositiveSeconds(result));
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
+        private static int? ParsePositiveSeconds(ArgumentResult result)
+        {
+            var rawValue = result.Tokens.First().Value;
+
+            if (!int.TryParse(rawValue, out var seconds) || seconds <= 0) {
+                result.ErrorMessage = $"Invalid duration `{rawValue}`, a positive number of seconds is expected";
+
+                return null;
+            }
+
+            return seconds;
         }
 
         public static Option CreateDumpToFolderOption()

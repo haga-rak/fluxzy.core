@@ -49,8 +49,10 @@ namespace Fluxzy.Cli.Commands
     {
         public CaptureSession(
             Proxy proxy, IReadOnlyCollection<IPEndPoint> endPoints, FluxzySetting setting,
-            string instanceIdentifier, IStandardStreamWriter status, IStandardStreamWriter error)
+            string instanceIdentifier, IStandardStreamWriter status, IStandardStreamWriter error,
+            Func<string?> stopReason)
         {
+            _stopReason = stopReason;
             Proxy = proxy;
             EndPoints = endPoints;
             Setting = setting;
@@ -58,6 +60,13 @@ namespace Fluxzy.Cli.Commands
             Status = status;
             Error = error;
         }
+
+        private readonly Func<string?> _stopReason;
+
+        /// <summary>
+        /// Set when a stop condition (timeout, idle timeout, stop request) ended the session
+        /// </summary>
+        public string? StopReason => _stopReason();
 
         public Proxy Proxy { get; }
 

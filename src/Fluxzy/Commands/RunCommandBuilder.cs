@@ -22,6 +22,11 @@ namespace Fluxzy.Cli.Commands
     public class RunCommandBuilder
     {
         /// <summary>
+        /// Exit code when --timeout or --idle-timeout ended the session before the command
+        /// </summary>
+        public const int ExitCodeTimeout = 124;
+
+        /// <summary>
         /// Exit code when fluxzy itself fails. The values follow what env, timeout and docker run use.
         /// </summary>
         public const int ExitCodeFluxzyFailure = 125;
@@ -69,8 +74,8 @@ namespace Fluxzy.Cli.Commands
                 "Run a command through a capturing session. The proxy listens on a free local port, the command " +
                 "gets the proxy and CA environment variables (HTTP_PROXY, HTTPS_PROXY, SSL_CERT_FILE, " +
                 "NODE_EXTRA_CA_CERTS, ...) and the session ends when the command exits. " +
-                "The exit code is the one of the command, or 125 when fluxzy fails, 126 when the command " +
-                "cannot be started and 127 when it is not found. " +
+                "The exit code is the one of the command, or 124 when a timeout ends it, 125 when fluxzy " +
+                "fails, 126 when the command cannot be started and 127 when it is not found. " +
                 "Example: fluxzy run -o capture.fxzy -- curl https://www.example.com");
 
             var commandArgument = new Argument<string[]>(
@@ -109,6 +114,8 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateProtoDirectoryOption());
             command.AddOption(StartCommandOptions.CreateTraceOption());
             command.AddOption(StartCommandOptions.CreateSkipInternalRulesOption());
+            command.AddOption(StartCommandOptions.CreateTimeoutOption());
+            command.AddOption(StartCommandOptions.CreateIdleTimeoutOption());
 
             command.SetHandler(context => Run(context, commandArgument, cancellationToken));
 
@@ -187,6 +194,15 @@ namespace Fluxzy.Cli.Commands
                 await process.WaitForExitAsync(token);
             }
             catch (OperationCanceledException) {
+                if (session.StopReason != null) {
+                    session.Error.WriteLine($"Ending `{commandLine[0]}`, {session.StopReason}");
+
+                    process.Kill(true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+
+                    return ExitCodeTimeout;
+                }
+
                 // An interrupt from the terminal reaches the command too. Leave it the time to
                 // exit on its own before ending it.
                 using var graceSource = new CancellationTokenSource(ChildExitGracePeriod);

@@ -99,6 +99,9 @@ namespace Fluxzy.Cli.Commands
 
             readyFile.Directory?.Create();
 
+            // A stop request left by a previous session must not end this one
+            ExportedCertificateAuthority.TryDelete(SessionStopConditions.GetStopFilePath(readyFile.FullName));
+
             // Write then move, a reader never sees a partial file
             var temporaryPath = readyFile.FullName + ".tmp";
 
