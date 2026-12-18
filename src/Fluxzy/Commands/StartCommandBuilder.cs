@@ -98,6 +98,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateTraceOption());
             command.AddOption(StartCommandOptions.CreateSkipInternalRulesOption());
             command.AddOption(StartCommandOptions.CreateReadyFileOption());
+            command.AddOption(StartCommandOptions.CreateWatchRulesOption());
             command.AddOption(StartCommandOptions.CreateTimeoutOption());
             command.AddOption(StartCommandOptions.CreateIdleTimeoutOption());
 
@@ -122,8 +123,9 @@ namespace Fluxzy.Cli.Commands
         {
             var console = invocationContext.Console;
 
-            // Status messages leave stdout when it belongs to something else. Diagnostics
-            // follow them, except that they are never dropped.
+            // Status messages leave stdout when it belongs to something else. The startup
+            // diagnostics that start has always printed on stdout follow them, except that
+            // they are never dropped.
             var status = sessionOptions.StatusOutput switch {
                 StatusOutput.StandardOutput => console.Out,
                 StatusOutput.StandardError => console.Error,
@@ -173,6 +175,7 @@ namespace Fluxzy.Cli.Commands
             var traceMode = invocationContext.Value<TraceMode>("trace");
             var skipInternalRules = invocationContext.Value<bool>("skip-internal-rules");
             var readyFileInfo = invocationContext.ValueOrDefault<FileInfo?>("ready-file");
+            var watchRules = invocationContext.ValueOrDefault<bool>("watch-rules");
             var timeout = invocationContext.Value<int?>("timeout");
             var idleTimeout = invocationContext.Value<int?>("idle-timeout");
 
@@ -300,18 +303,7 @@ namespace Fluxzy.Cli.Commands
 
             if (ruleContent != null) {
                 try {
-                    var ruleConfigParser = new RuleConfigParser();
-
-                    var ruleSet = ruleConfigParser.TryGetRuleSetFromYaml(ruleContent,
-                        out var errors);
-
-                    if (ruleSet == null && errors!.Any()) {
-                        throw new ArgumentException(string.Join("\r\n", errors!.Select(s => s.Message)));
-                    }
-
-                    if (ruleSet != null) {
-                        proxyStartUpSetting.AddAlterationRules(ruleSet.Rules.SelectMany(s => s.GetAllRules()));
-                    }
+                    proxyStartUpSetting.AddAlterationRules(RuleFileWatcher.Parse(ruleContent));
                 }
                 catch (Exception ex) {
                     diagnostic.WriteLine($"Error while reading rule file : {ex.Message}");
@@ -319,6 +311,17 @@ namespace Fluxzy.Cli.Commands
 
                     return;
                 }
+            }
+
+            if (watchRules && (ruleStdin || ruleFile == null)) {
+                console.Error.WriteLine(ruleStdin
+                    ? "--watch-rules cannot be used with --rule-stdin"
+                    : "--watch-rules needs a rule file: use --rule-file or put a fluxzy-rule.yaml " +
+                      "in the working directory");
+
+                invocationContext.ExitCode = 1;
+
+                return;
             }
 
             proxyStartUpSetting.SetArchivingPolicy(archivingPolicy);
@@ -402,6 +405,10 @@ namespace Fluxzy.Cli.Commands
                         timeout == null ? null : TimeSpan.FromSeconds(timeout.Value),
                         idleTimeout == null ? null : TimeSpan.FromSeconds(idleTimeout.Value),
                         readyFileInfo == null ? null : SessionStopConditions.GetStopFilePath(readyFileInfo.FullName));
+
+                    await using var ruleFileWatcher = watchRules
+                        ? new RuleFileWatcher(proxy, ruleFile!, ruleContent!, status, console.Error)
+                        : null;
 
                     try {
                         if (sessionOptions.Body != null) {

@@ -80,6 +80,19 @@ namespace Fluxzy.Cli.Commands
             return option;
         }
 
+        public static Option CreateWatchRulesOption()
+        {
+            var option = new Option<bool>(
+                "--watch-rules",
+                "Apply the rule file again each time it changes, without restarting. " +
+                "A file that is not valid leaves the current rules in place");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
         public static Option CreateTimeoutOption()
         {
             var option = new Option<int?>(
