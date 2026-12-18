@@ -225,7 +225,12 @@ namespace Fluxzy.Cli.Commands
             IReadOnlyCollection<IPEndPoint> endPoints, NetworkCredential? credential,
             ExportedCertificateAuthority certificateAuthority)
         {
-            var proxyUrl = CreateProxyUrl(endPoints.First(), credential);
+            return CreateEnvironmentVariables(CreateProxyUrl(endPoints.First(), credential), certificateAuthority);
+        }
+
+        internal static IReadOnlyList<KeyValuePair<string, string?>> CreateEnvironmentVariables(
+            string proxyUrl, ExportedCertificateAuthority certificateAuthority)
+        {
             var result = new List<KeyValuePair<string, string?>>();
 
             foreach (var name in ProxyVariables) {
