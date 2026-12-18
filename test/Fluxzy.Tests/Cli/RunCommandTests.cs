@@ -89,6 +89,29 @@ namespace Fluxzy.Tests.Cli
         }
 
         [Fact]
+        public async Task A_Valid_Rule_File_Prints_Nothing()
+        {
+            var ruleFile = Path.Combine(_directory.FullName, "rule.yaml");
+
+            await File.WriteAllTextAsync(ruleFile, """
+                                                   rules:
+                                                   - filter:
+                                                       typeKind: AnyFilter
+                                                     actions:
+                                                     - typeKind: AddResponseHeaderAction
+                                                       headerName: x-test
+                                                       headerValue: a
+                                                   """);
+
+            var (exitCode, standardOutput, standardError) = await Run(
+                new[] { "-r", ruleFile, "--" }.Concat(Shell("exit 0")).ToArray());
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(string.Empty, standardOutput);
+            Assert.Equal(string.Empty, standardError);
+        }
+
+        [Fact]
         public async Task Exit_Code_Of_The_Command_Is_Returned()
         {
             var (exitCode, _, _) = await Run(new[] { "--" }.Concat(Shell("exit 7")).ToArray());

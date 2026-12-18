@@ -379,7 +379,7 @@ namespace Fluxzy.Cli.Commands
                 // in the 4 KB FileStream buffer and the packager's Length==0 skip drops them.
                 await using (var scope = new ProxyScope(() => new FluxzyNetOutOfProcessHost(),
                                  a => new OutOfProcessCaptureContext(a))) {
-                    if (!ValidateSetting(diagnostic, console, proxyStartUpSetting)) {
+                    if (!ValidateSetting(status, diagnostic, console, proxyStartUpSetting)) {
                         invocationContext.ExitCode = 1;
 
                         return;
@@ -520,7 +520,8 @@ namespace Fluxzy.Cli.Commands
         }
 
         private static bool ValidateSetting(
-            IStandardStreamWriter diagnostic, IConsole console, FluxzySetting proxyStartUpSetting)
+            IStandardStreamWriter status, IStandardStreamWriter diagnostic, IConsole console,
+            FluxzySetting proxyStartUpSetting)
         {
             var validationResults = AggregateFluxzySettingAnalyzer.Instance.Validate(proxyStartUpSetting).ToList();
 
@@ -530,7 +531,12 @@ namespace Fluxzy.Cli.Commands
                         console.WriteValidationResult(validationResult);
                     }
                     else {
-                        diagnostic.WriteLine(
+                        // What is only informative is a status message, dropped with the others
+                        var writer = validationResult.Level == ValidationRuleLevel.Information
+                            ? status
+                            : diagnostic;
+
+                        writer.WriteLine(
                             $"[{validationResult.Level} {validationResult.SenderName}] {validationResult.Message}");
                     }
                 }
