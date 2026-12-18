@@ -24,6 +24,9 @@
     <Content Include="_Files\Ja3\fingerprints.txt">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
+    <None Update="_Files\ClientHello\*.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="_Files\Archives\fail-merge.fxzy">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
