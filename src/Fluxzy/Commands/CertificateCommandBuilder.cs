@@ -8,7 +8,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
+using System.Text.Json;
 using Fluxzy.Certificates;
+using Fluxzy.Cli.Commands.Dissects.Json;
 using Fluxzy.Core;
 
 namespace Fluxzy.Cli.Commands
@@ -30,6 +32,11 @@ namespace Fluxzy.Cli.Commands
             command.AddCommand(BuildDefaultCommand(environmentProvider));
 
             return command;
+        }
+
+        private static Option<bool> CreateJsonOption()
+        {
+            return new Option<bool>(new[] { "--json", "-j" }, () => false, "Output as JSON");
         }
 
         private static Command BuildExportCommand()
@@ -119,22 +126,41 @@ namespace Fluxzy.Cli.Commands
 
             argumentFileInfo.SetDefaultValue("Embedded certificate");
 
-            exportCommand.AddArgument(argumentFileInfo);
+            var jsonOption = CreateJsonOption();
 
-            exportCommand.SetHandler(async (fileInfo, console) => {
+            exportCommand.AddArgument(argumentFileInfo);
+            exportCommand.AddOption(jsonOption);
+
+            exportCommand.SetHandler(async context => {
+                var fileInfo = context.ParseResult.GetValueForArgument(argumentFileInfo);
+                var console = context.Console;
+
                 var certificate = fileInfo != null ? 
                     new X509Certificate2(await File.ReadAllBytesAsync(fileInfo.FullName)) 
                     : FluxzySecurityParams.Current.BuiltinCertificate;
 
                 var certificateManager = new DefaultCertificateAuthorityManager();
+                var trusted = certificateManager.IsCertificateInstalled(certificate);
 
-                if (certificateManager.IsCertificateInstalled(certificate)){
+                if (context.ParseResult.GetValueForOption(jsonOption)) {
+                    // The answer is on stdout in both cases, the exit code still tells it
+                    console.Out.Write(JsonSerializer.Serialize(
+                        CertificateJsonModel.Create(certificate, trusted), DissectJsonOptions.Indented) + "\n");
+
+                    if (!trusted) {
+                        context.ExitCode = 1;
+                    }
+
+                    return;
+                }
+
+                if (trusted){
                     console.WriteLine($"Trusted {certificate.SubjectName.Name}");
                 }
                 else {
                     throw new Exception($"NOT trusted {certificate.SubjectName.Name}");
                 }
-            }, argumentFileInfo, new ConsoleBinder());
+            });
 
             return exportCommand;
         }
@@ -164,15 +190,29 @@ namespace Fluxzy.Cli.Commands
         {
             var exportCommand = new Command("list", "List all root certificates");
 
-            exportCommand.SetHandler(console => {
+            var jsonOption = CreateJsonOption();
+
+            exportCommand.AddOption(jsonOption);
+
+            exportCommand.SetHandler((json, console) => {
                 var certificateManager = new DefaultCertificateAuthorityManager();
+
+                if (json) {
+                    console.Out.Write(JsonSerializer.Serialize(
+                        certificateManager.EnumerateRootCertificates().Select(c => new {
+                            Thumbprint = c.ThumbPrint,
+                            c.Subject
+                        }), DissectJsonOptions.Indented) + "\n");
+
+                    return Task.CompletedTask;
+                }
 
                 foreach (var certificate in certificateManager.EnumerateRootCertificates()) {
                     console.Out.WriteLine($"{certificate.ThumbPrint}\t{certificate.Subject}");
                 }
 
                 return Task.CompletedTask;
-            }, new ConsoleBinder());
+            }, jsonOption, new ConsoleBinder());
 
             return exportCommand;
         }
@@ -370,14 +410,26 @@ namespace Fluxzy.Cli.Commands
                 Arity = ArgumentArity.ZeroOrOne
             };
 
-            setDefaultCommand.AddArgument(argumentFileInfo);
+            var jsonOption = new Option<bool>(
+                new[] { "--json", "-j" }, () => false,
+                "Output the default root CA as JSON. No effect when a certificate is given to set it");
 
-            setDefaultCommand.SetHandler(async (defaultCertificatePath, console) => {
+            setDefaultCommand.AddArgument(argumentFileInfo);
+            setDefaultCommand.AddOption(jsonOption);
+
+            setDefaultCommand.SetHandler(async (defaultCertificatePath, json, console) => {
 
                 if (defaultCertificatePath == null) {
                     // Print default certificate 
                     var certificate = new FluxzySecurity(FluxzySecurity.DefaultCertificatePath, environmentProvider)
                         .BuiltinCertificate;
+
+                    if (json) {
+                        console.Out.Write(JsonSerializer.Serialize(
+                            CertificateJsonModel.Create(certificate, null), DissectJsonOptions.Indented) + "\n");
+
+                        return;
+                    }
 
                     console.WriteLine(certificate.ToString(true));
                     return;
@@ -419,9 +471,45 @@ namespace Fluxzy.Cli.Commands
                     certificateContent, environmentProvider,
                     FluxzySecurity.DefaultCertificatePath);
 
-            }, argumentFileInfo, new ConsoleBinder());
+            }, argumentFileInfo, jsonOption, new ConsoleBinder());
 
             return setDefaultCommand;
+        }
+    }
+
+    internal class CertificateJsonModel
+    {
+        public string Subject { get; init; } = string.Empty;
+
+        public string Issuer { get; init; } = string.Empty;
+
+        public string Thumbprint { get; init; } = string.Empty;
+
+        public string SerialNumber { get; init; } = string.Empty;
+
+        public DateTime NotBefore { get; init; }
+
+        public DateTime NotAfter { get; init; }
+
+        public bool HasPrivateKey { get; init; }
+
+        /// <summary>
+        /// Whether the OS trusts it as a root, null when it was not checked
+        /// </summary>
+        public bool? Trusted { get; init; }
+
+        public static CertificateJsonModel Create(X509Certificate2 certificate, bool? trusted)
+        {
+            return new CertificateJsonModel {
+                Subject = certificate.Subject,
+                Issuer = certificate.Issuer,
+                Thumbprint = certificate.Thumbprint,
+                SerialNumber = certificate.SerialNumber,
+                NotBefore = certificate.NotBefore.ToUniversalTime(),
+                NotAfter = certificate.NotAfter.ToUniversalTime(),
+                HasPrivateKey = certificate.HasPrivateKey,
+                Trusted = trusted
+            };
         }
     }
 }
