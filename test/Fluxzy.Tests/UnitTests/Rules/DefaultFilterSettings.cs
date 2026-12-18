@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Filters;
 using Fluxzy.Rules.Filters.RequestFilters;
@@ -111,6 +112,29 @@ namespace Fluxzy.Tests.UnitTests.Rules
                 Assert.NotNull(example.Description);
                 Assert.NotNull(example.Filter);
             }
+        }
+
+        /// <summary>
+        ///     A filter reaches an application as JSON (settings file, API of the desktop application)
+        ///     and must be read back as it was written. The deserializer binds each constructor
+        ///     parameter to the property of the same name: a parameter named otherwise fails at run time.
+        /// </summary>
+        [Theory]
+        [MemberData(nameof(GetFilterTypes))]
+        public void ValidateJsonRoundTrip(string filterName)
+        {
+            var filter = CreateInstance(filterName);
+
+            if (filter == null)
+                return;
+
+            var json = JsonSerializer.Serialize(filter, GlobalArchiveOption.ConfigSerializerOptions);
+            var readBack = JsonSerializer.Deserialize<Filter>(json, GlobalArchiveOption.ConfigSerializerOptions);
+
+            Assert.NotNull(readBack);
+            Assert.IsType(filter.GetType(), readBack);
+            Assert.Equal(filter.Identifier, readBack!.Identifier);
+            Assert.Equal(json, JsonSerializer.Serialize(readBack, GlobalArchiveOption.ConfigSerializerOptions));
         }
     }
 }
