@@ -33,7 +33,10 @@ namespace Fluxzy.Cli.Commands.Dissects.Formatters
                 new PcapFormatter(),
                 new PcapRawFormatter(),
                 new CurlFormatter("curl", CommandLineVariant.Bash),
-                new CurlFormatter("curl-cmd", CommandLineVariant.Cmd)
+                new CurlFormatter("curl-cmd", CommandLineVariant.Cmd),
+                new WebSocketMessagesFormatter(),
+                new ProtobufBodyFormatter("request-body-proto", true),
+                new ProtobufBodyFormatter("response-body-proto", false)
             }.Concat(MetaFormatters.All()).ToList();
 
         public static IReadOnlyCollection<string> Indicators { get; } = Formatters.Select(s => s.Indicator)

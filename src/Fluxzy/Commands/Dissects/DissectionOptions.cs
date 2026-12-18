@@ -13,8 +13,10 @@ namespace Fluxzy.Cli.Commands.Dissects
             ExchangeFilterOptions? filter = null,
             bool withHeaders = false,
             int? maxBodyBytes = null,
-            string? sort = null)
+            string? sort = null,
+            bool withWebSocketMessages = false)
         {
+            WithWebSocketMessages = withWebSocketMessages;
             Sort = sort;
             WithHeaders = withHeaders;
             MaxBodyBytes = maxBodyBytes;
@@ -33,6 +35,8 @@ namespace Fluxzy.Cli.Commands.Dissects
         public string? Sort { get; }
 
         public bool WithHeaders { get; }
+
+        public bool WithWebSocketMessages { get; }
 
         public int? MaxBodyBytes { get; }
 

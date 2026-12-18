@@ -70,6 +70,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(CreateJsonOption());
             command.AddOption(CreateNdJsonOption());
             command.AddOption(WithHeadersOption);
+            command.AddOption(WithWebSocketOption);
             command.AddOption(MaxBodyBytesOption);
             command.AddOption(CreateOutputFileOption());
             command.AddOption(CreateUniqueOption());
@@ -252,7 +253,8 @@ namespace Fluxzy.Cli.Commands
                 outputMode, filter,
                 context.ParseResult.GetValueForOption(WithHeadersOption),
                 context.ParseResult.GetValueForOption(MaxBodyBytesOption),
-                context.ParseResult.GetValueForOption(SortOption));
+                context.ParseResult.GetValueForOption(SortOption),
+                context.ParseResult.GetValueForOption(WithWebSocketOption));
             var flowManager = new DissectionFlowManager(new SequentialFormatter(),
                 FormatterRegistration.Formatters);
 
@@ -428,6 +430,12 @@ namespace Fluxzy.Cli.Commands
             "--limit",
             "Output at most this many matching exchanges");
 
+        private static readonly Option<bool> WithWebSocketOption = new(
+            "--with-ws",
+            () => false,
+            "Include the messages of websocket exchanges in --json and --ndjson output, as text for text " +
+            "messages and base64 otherwise. --max-body-bytes applies to each message");
+
         private static readonly Option<bool> WithHeadersOption = new(
             "--with-headers",
             () => false,
@@ -491,7 +499,9 @@ namespace Fluxzy.Cli.Commands
                              $"Possible format values are : {string.Join(", ", FormatterRegistration.Indicators)}.\r\n" +
                              "Use this option to extract specific part of an exchange. Example: \"{response-body}\" for response body content, ...\r\n" +
                              "{request-header:Name} and {response-header:Name} select a single header.\r\n" +
-                             "{curl} gives the request as a curl command for a POSIX shell, {curl-cmd} for cmd.exe.",
+                             "{curl} gives the request as a curl command for a POSIX shell, {curl-cmd} for cmd.exe.\r\n" +
+                             "{ws-messages} gives the messages of a websocket exchange, one JSON object per line.\r\n" +
+                             "{request-body-proto} and {response-body-proto} give a gRPC body as numbered protobuf fields.",
                 getDefaultValue: () => defaultFormatValue) {
                 Arity = ArgumentArity.ZeroOrOne
             };

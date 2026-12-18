@@ -75,7 +75,7 @@ namespace Fluxzy.Cli.Commands.Dissects
 
             if (dissectionOptions.OutputMode != DissectOutputMode.Format) {
                 await WriteJson(archiveReader, filteredExchangeInfos, connectionInfos, writer,
-                    dissectionOptions.OutputMode == DissectOutputMode.NdJson, dissectionOptions.WithHeaders);
+                    dissectionOptions.OutputMode == DissectOutputMode.NdJson, dissectionOptions);
 
                 return true;
             }
@@ -103,14 +103,15 @@ namespace Fluxzy.Cli.Commands.Dissects
             IArchiveReader archiveReader,
             List<ExchangeInfo> exchanges,
             Dictionary<int, ConnectionInfo> connectionInfos,
-            StreamWriter writer, bool ndJson, bool withHeaders)
+            StreamWriter writer, bool ndJson, DissectionOptions options)
         {
             IEnumerable<ExchangeJsonModel> Models()
             {
                 foreach (var exchangeInfo in exchanges) {
                     connectionInfos.TryGetValue(exchangeInfo.ConnectionId, out var connectionInfo);
 
-                    yield return ExchangeJsonModel.Create(exchangeInfo, connectionInfo, archiveReader, withHeaders);
+                    yield return ExchangeJsonModel.Create(exchangeInfo, connectionInfo, archiveReader,
+                        options.WithHeaders, options.WithWebSocketMessages, options.MaxBodyBytes);
                 }
             }
 
