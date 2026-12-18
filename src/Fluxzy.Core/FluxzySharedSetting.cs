@@ -137,6 +137,15 @@ namespace Fluxzy
             Environment.GetEnvironmentVariable("FLUXZY_CAPTURE_LOOPBACK") == "1";
 
         /// <summary>
+        ///     When true, the BouncyCastle TLS engine encrypts and decrypts AES-GCM and ChaCha20-Poly1305
+        ///     records with the platform crypto provider instead of the BouncyCastle engines.
+        ///     Read when a connection is created. Disabled by default.
+        ///     Can be set by environment variable FLUXZY_BOUNCY_CASTLE_PLATFORM_AEAD=1.
+        /// </summary>
+        public static bool BouncyCastleUsePlatformAead { get; set; } =
+            Environment.GetEnvironmentVariable("FLUXZY_BOUNCY_CASTLE_PLATFORM_AEAD") == "1";
+
+        /// <summary>
         ///     The cache validity duration in seconds for process tracking information.
         ///     Can be set by environment variable FLUXZY_PROCESS_TRACKER_CACHE_SECONDS.
         /// </summary>

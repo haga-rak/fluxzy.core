@@ -13,6 +13,7 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
 
         public FluxzyCrypto() : base(new SecureRandom())
         {
+            UsePlatformAead = FluxzySharedSetting.BouncyCastleUsePlatformAead;
         }
 
         public byte[]? MasterSecret { get; set; }
