@@ -1,7 +1,9 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
+using Fluxzy.Certificates;
 using Fluxzy.Tests._Fixtures;
 using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -22,10 +24,14 @@ namespace Fluxzy.Tests.Cli
             var httpClient = new HttpClient();
 
             var response = await httpClient.SendAsync(requestMessage);
-            var responseArray = await response.Content.ReadAsByteArrayAsync();
+            var responseString = await response.Content.ReadAsStringAsync();
 
             Assert.True(response.IsSuccessStatusCode);
-            Assert.Equal(1404, responseArray.Length);
+
+            using var served = X509Certificate2.CreateFromPem(responseString);
+            var expected = Certificate.UseDefault().GetX509Certificate();
+
+            Assert.Equal(expected.Thumbprint, served.Thumbprint);
         }
 
         [Theory]
