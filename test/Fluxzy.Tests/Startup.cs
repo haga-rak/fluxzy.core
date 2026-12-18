@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Fluxzy.Certificates;
+using Fluxzy.Misc;
 using Fluxzy.Tests._Files;
 using Xunit;
 using Xunit.Abstractions;
@@ -50,7 +51,7 @@ namespace Fluxzy.Tests
 
             CertificateContext.InstallDefaultCertificate();
 
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && !ProcessUtils.IsElevationDisabled()) {
                 var passwordFile = FindRepoPasswordFile();
 
                 if (passwordFile != null) {

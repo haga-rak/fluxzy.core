@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Runs the tests on a machine where no privilege can be acquired.
+  Nothing asks for a password (no pkexec dialog, no sudo) and the tests that need
+  elevated privileges (raw packet capture) are reported as skipped.
+
+  Pass this file to "dotnet test" with the "settings" option, see test/Fluxzy.Tests/README.md.
+-->
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <FLUXZY_NO_ELEVATION>1</FLUXZY_NO_ELEVATION>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

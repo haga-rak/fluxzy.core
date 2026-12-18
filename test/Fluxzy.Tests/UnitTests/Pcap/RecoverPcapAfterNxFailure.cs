@@ -13,7 +13,7 @@ namespace Fluxzy.Tests.UnitTests.Pcap
 {
     public class RecoverPcapAfterNxFailure : WithRuleOptionBase
     {
-        [Theory]
+        [RequiresElevationTheory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task SslNegotiationFail(bool useBouncyCastle)
@@ -49,7 +49,7 @@ namespace Fluxzy.Tests.UnitTests.Pcap
             Assert.True(allFiles.First().Length > 0);
         }
 
-        [Theory]
+        [RequiresElevationTheory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task RefusedConnection(bool useBouncyCastle)
@@ -87,7 +87,7 @@ namespace Fluxzy.Tests.UnitTests.Pcap
             Assert.True(allFiles.First().Length > 0);
         }
 
-        [Theory]
+        [RequiresElevationTheory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task InvalidProtocol(bool useBouncyCastle)

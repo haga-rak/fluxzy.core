@@ -24,7 +24,7 @@ namespace Fluxzy.Tests.Cases
     [Collection("RUNS_RAW_CAPTURE")]
     public class SlowEndpointProxyTearDownRawCaptureTests
     {
-        [Theory]
+        [RequiresElevationTheory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task Proxy_Torn_Down_Before_Slow_Endpoint_Answers_Keeps_Connection_And_Pcap(bool captureLoopback)

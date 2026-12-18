@@ -158,7 +158,7 @@ namespace Fluxzy.Tests.UnitTests.Handlers
             }
         }
 
-        [Theory]
+        [RequiresElevationTheory]
         [InlineData(SslProvider.BouncyCastle)]
         [InlineData(SslProvider.OsDefault)]
         public async Task PcapHandler_With_Pcap(SslProvider sslProvider)
