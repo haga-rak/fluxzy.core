@@ -1,6 +1,7 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using Fluxzy.Certificates;
@@ -18,6 +19,46 @@ namespace Fluxzy.Tests.UnitTests.Certificates
         public void IsCa()
         {
             Assert.True(FluxzySecurityParams.Current.BuiltinCertificate.IsCa());
+        }
+
+        [Fact]
+        public void EmbeddedRoot_BasicConstraints_IsCritical()
+        {
+            using var certificate = new X509Certificate2(FileStore.Fluxzy, "youshallnotpass");
+
+            AssertCriticalCaBasicConstraints(certificate);
+        }
+
+        [Fact]
+        public void EmbeddedRoot_KeepsIdentity_OfPreviouslyTrustedRoot()
+        {
+            using var certificate = new X509Certificate2(FileStore.Fluxzy, "youshallnotpass");
+
+            var subjectKeyIdentifier = certificate.Extensions.OfType<X509SubjectKeyIdentifierExtension>().Single();
+
+            Assert.True(certificate.HasPrivateKey);
+            Assert.Equal("4271811306425A0CE0B592076817A469C74DB2BC", subjectKeyIdentifier.SubjectKeyIdentifier);
+            Assert.Equal("CN=fluxzy.io ROOT CA, E=dev@fluxzy.io, O=fluxzy.io, L=Paris, C=FR", certificate.Subject);
+        }
+
+        [Theory]
+        [InlineData(CertificateKeyAlgorithm.Rsa)]
+        [InlineData(CertificateKeyAlgorithm.EcdsaP256)]
+        public void CreatedRoot_BasicConstraints_IsCritical(CertificateKeyAlgorithm algorithm)
+        {
+            var options = new CertificateBuilderOptions("Test root") { KeyAlgorithm = algorithm };
+
+            using var certificate = new X509Certificate2(new CertificateBuilder(options).CreateSelfSigned());
+
+            AssertCriticalCaBasicConstraints(certificate);
+        }
+
+        private static void AssertCriticalCaBasicConstraints(X509Certificate2 certificate)
+        {
+            var basicConstraints = certificate.Extensions.OfType<X509BasicConstraintsExtension>().Single();
+
+            Assert.True(basicConstraints.CertificateAuthority);
+            Assert.True(basicConstraints.Critical);
         }
 
         [Fact]

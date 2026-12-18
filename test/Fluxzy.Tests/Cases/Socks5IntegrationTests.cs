@@ -277,7 +277,7 @@ namespace Fluxzy.Tests.Cases
             string? username = null,
             string? password = null)
         {
-            var thumbPrint = setting.CaCertificate.GetX509Certificate().Thumbprint;
+            var caPublicKey = setting.CaCertificate.GetX509Certificate().PublicKey.ExportSubjectPublicKeyInfo();
 
             var handler = new SocketsHttpHandler
             {
@@ -300,10 +300,11 @@ namespace Fluxzy.Tests.Cases
                         if (chain == null || chain.ChainElements.Count < 1)
                             return false;
 
-                        var lastChainThumbPrint =
-                            chain.ChainElements[chain.ChainElements.Count - 1].Certificate.Thumbprint;
+                        // The trust store may hold another issue of the same root, so compare keys
+                        var lastChainPublicKey = chain.ChainElements[chain.ChainElements.Count - 1]
+                                                      .Certificate.PublicKey.ExportSubjectPublicKeyInfo();
 
-                        return lastChainThumbPrint == thumbPrint;
+                        return lastChainPublicKey.AsSpan().SequenceEqual(caPublicKey);
                     }
                 }
             };

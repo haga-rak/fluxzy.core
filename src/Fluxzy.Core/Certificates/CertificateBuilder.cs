@@ -70,7 +70,7 @@ namespace Fluxzy.Certificates
                     | X509KeyUsageFlags.DigitalSignature,
                     false));
 
-            certificateRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 10, false));
+            certificateRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 10, true));
 
             certificateRequest.CertificateExtensions.Add(
                 new X509EnhancedKeyUsageExtension(
