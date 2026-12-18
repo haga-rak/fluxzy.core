@@ -15,6 +15,9 @@ namespace Fluxzy.Clients.H11
     /// </summary>
     public class WebSocketStream : Stream
     {
+        // 2 bytes, 8 bytes of extended payload length and 4 bytes of masking key
+        private const int MaxFrameHeaderLength = 14;
+
         private readonly Stream _innerStream;
         private readonly int _maxBufferedWsMessage = 1024;
         private readonly Action<WsMessage> _onMessage;
@@ -100,8 +103,10 @@ namespace Fluxzy.Clients.H11
                 WsFrame wsFrame = default;
 
                 if ((headerLength = TryReadWsFrameHeader(ref buffer, ref wsFrame)) < 0) {
-                    // Not enough data to complete the header — wait for more.
-                    _pipe.Reader.AdvanceTo(buffer.Start);
+                    // Not enough data to complete the header — wait for more. Everything is
+                    // marked as examined, otherwise the next read returns the same bytes at once
+                    // and the loop spins without ever waiting for the rest of the header.
+                    _pipe.Reader.AdvanceTo(buffer.Start, buffer.End);
 
                     // Writer has finished and the residual bytes can't form a header,
                     // so no more frames are coming. Drain done.
@@ -148,7 +153,14 @@ namespace Fluxzy.Clients.H11
             if (sequence.Length < 2)
                 return -1;
 
-            var buffer = sequence.FirstSpan;
+            // A header may be split across several segments of the pipe, so it is read from
+            // a copy of the first bytes of the sequence and never from its first segment only.
+            Span<byte> headerBytes = stackalloc byte[MaxFrameHeaderLength];
+            var available = (int) Math.Min(sequence.Length, MaxFrameHeaderLength);
+
+            sequence.Slice(0, available).CopyTo(headerBytes);
+
+            ReadOnlySpan<byte> buffer = headerBytes.Slice(0, available);
 
             wsFrame.FinalFragment = (buffer[0] & 0x80) > 0;
 
