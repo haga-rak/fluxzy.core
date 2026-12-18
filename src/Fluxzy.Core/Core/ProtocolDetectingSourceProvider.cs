@@ -5,6 +5,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Core.Socks5;
 using Fluxzy.Misc.ResizableBuffers;
 using Fluxzy.Misc.Streams;
@@ -28,7 +29,8 @@ namespace Fluxzy.Core
             ProxyAuthenticationMethod proxyAuthenticationMethod,
             IExchangeContextBuilder contextBuilder,
             IDnsSolver dnsSolver,
-            bool recoverHostNameFromSni = false)
+            bool recoverHostNameFromSni = false,
+            ClientHelloCollector? clientHelloCollector = null)
             : base(idProvider)
         {
             _httpProvider = new FromProxyConnectSourceProvider(
@@ -36,7 +38,8 @@ namespace Fluxzy.Core
                 idProvider,
                 proxyAuthenticationMethod,
                 contextBuilder,
-                recoverHostNameFromSni);
+                recoverHostNameFromSni,
+                clientHelloCollector);
 
             _socks5Provider = new Socks5SourceProvider(
                 secureConnectionUpdater,
@@ -44,7 +47,8 @@ namespace Fluxzy.Core
                 proxyAuthenticationMethod,
                 contextBuilder,
                 dnsSolver,
-                recoverHostNameFromSni);
+                recoverHostNameFromSni,
+                clientHelloCollector);
         }
 
         public override async ValueTask<ExchangeSourceInitResult?> InitClientConnection(

@@ -10,6 +10,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Misc.ResizableBuffers;
 
 namespace Fluxzy.Core
@@ -27,6 +28,7 @@ namespace Fluxzy.Core
         private readonly int? _reverseModeForcedPort;
         private readonly bool _serveH2;
         private readonly IExchangeContextBuilder _contextBuilder;
+        private readonly ClientHelloCollector _clientHelloCollector;
 
         private static readonly string TransparentExchangeConnectHeaderTemplate =
             $"CONNECT {{0}}:{{1}} HTTP/1.1\r\n" +
@@ -34,9 +36,11 @@ namespace Fluxzy.Core
             $"\r\n";
 
         public ReverseProxyExchangeSourceProvider(ICertificateProvider certificateProvider, IIdProvider idProvider,
-            int? reverseModeForcedPort, bool serveH2, IExchangeContextBuilder contextBuilder)
+            int? reverseModeForcedPort, bool serveH2, IExchangeContextBuilder contextBuilder,
+            ClientHelloCollector? clientHelloCollector = null)
                 : base(idProvider)
         {
+            _clientHelloCollector = clientHelloCollector ?? ClientHelloCollector.Disabled;
             _certificateProvider = certificateProvider;
             _idProvider = idProvider;
             _reverseModeForcedPort = reverseModeForcedPort;
@@ -50,7 +54,11 @@ namespace Fluxzy.Core
             IPEndPoint localEndpoint, IPEndPoint remoteEndPoint,
             CancellationToken token)
         {
-            var secureStream = new SslStream(stream, false);
+            // In reverse mode the exchange context is built after the handshake, and TLS is always
+            // terminated here: whenever a rule needs the fingerprint, it is read in the handshake.
+            var clientHello = await _clientHelloCollector.ReadInHandshakeAsync(stream, token).ConfigureAwait(false);
+
+            var secureStream = new SslStream(clientHello?.Stream ?? stream, false);
 
             var authorityName =  (string?) null;
 
@@ -91,7 +99,12 @@ namespace Fluxzy.Core
 
             var authority = new Authority(authorityName, destinationPort, true);
 
-            var exchangeContext = await _contextBuilder.Create(authority, true).ConfigureAwait(false);
+            var contextBuilder = TunnelClientHello.Bind(_contextBuilder,
+                clientHello?.Fingerprint == null
+                    ? null
+                    : new DownstreamConnectionState { ClientHello = clientHello.Fingerprint });
+
+            var exchangeContext = await contextBuilder.Create(authority, true).ConfigureAwait(false);
 
             var receivedFromProxy = ITimingProvider.Default.Instant();
             var certStart = receivedFromProxy;
@@ -112,14 +125,14 @@ namespace Fluxzy.Core
             IDownStreamPipe downStreamPipe;
 
             if (secureStream.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2) {
-                var h2Pipe = new H2DownStreamPipe(_idProvider, authority, secureStream, secureStream, _contextBuilder);
+                var h2Pipe = new H2DownStreamPipe(_idProvider, authority, secureStream, secureStream, contextBuilder);
 
                 using var rsBuffer = RsBuffer.Allocate(1024);
                 await h2Pipe.Init(rsBuffer);
                 downStreamPipe = h2Pipe;
             }
             else {
-                downStreamPipe = new Http11DownStreamPipe(_idProvider, authority, secureStream, secureStream, _contextBuilder);
+                downStreamPipe = new Http11DownStreamPipe(_idProvider, authority, secureStream, secureStream, contextBuilder);
             }
 
             return new ExchangeSourceInitResult(downStreamPipe, exchange);

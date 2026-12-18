@@ -16,6 +16,7 @@ using Fluxzy.Clients.Ssl;
 using Fluxzy.Clients.Ssl.BouncyCastle;
 using Fluxzy.Clients.Ssl.SChannel;
 using Fluxzy.Core;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Logging;
 using Fluxzy.Misc;
 using Fluxzy.Misc.ResizableBuffers;
@@ -175,12 +176,16 @@ namespace Fluxzy
 
             var exchangeContextBuilder = new ExchangeContextBuilder(_runTimeSetting);
 
+            // Reads the ClientHello of the clients only while a rule needs it.
+            var runTimeSetting = _runTimeSetting;
+            var clientHelloCollector = new ClientHelloCollector(() => runTimeSetting.ClientHelloCapture);
+
             _proxyOrchestrator = new ProxyOrchestrator(
                 _runTimeSetting,
                 ExchangeSourceProviderHelper.GetSourceProvider(
                     startupSetting, secureConnectionManager,
                     IdProvider, certificateProvider, proxyAuthenticationMethod, exchangeContextBuilder,
-                    dnsSolver1),
+                    dnsSolver1, clientHelloCollector),
                 poolBuilder);
 
             if (!StartupSetting.AlterationRules.Any(t => t.Action is SkipSslTunnelingAction &&
