@@ -48,6 +48,7 @@ namespace Fluxzy.Cli
             var certificateCommandBuilder = new CertificateCommandBuilder();
             var packCommandBuilder = new PackCommandBuilder();
             var dissectCommandBuilder = new DissectCommandBuilder();
+            var shellCommandBuilder = new ShellCommandBuilder();
 
             rootCommand.Add(startCommandBuilder.Build(token));
             rootCommand.Add(new RunCommandBuilder(startCommandBuilder).Build(token));
@@ -58,6 +59,7 @@ namespace Fluxzy.Cli
             rootCommand.Add(new Fluxzy.Cli.Commands.Diffs.DiffCommandBuilder().Build());
             rootCommand.Add(new Fluxzy.Cli.Commands.Replays.ReplayCommandBuilder().Build(token));
             rootCommand.Add(new Fluxzy.Cli.Commands.Rules.RuleCommandBuilder().Build());
+            rootCommand.Add(shellCommandBuilder.Build(currentEnvironmentProvider));
 
             var final = new CommandLineBuilder(rootCommand)
                         .UseVersionOption("-v", "--version")

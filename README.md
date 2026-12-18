@@ -119,6 +119,8 @@ Commands:
   diff <a> <b>                            Compare two captures, or two exchanges with --id
   replay <input-file-or-directory>        Send the requests of a capture again and record the new exchanges
   rule                                    List the filters and actions of rule files, check a rule file
+  shell <command>                         Open a shell, or run a command, whose HTTP clients go through a running
+                                          fluxzy instance and trust its root certificate
 ```  
 </details>
 

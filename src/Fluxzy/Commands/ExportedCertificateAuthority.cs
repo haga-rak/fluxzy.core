@@ -34,14 +34,18 @@ namespace Fluxzy.Cli.Commands
 
         public static ExportedCertificateAuthority Create(FluxzySetting setting, string instanceIdentifier)
         {
-            var directory = Path.Combine(Path.GetTempPath(), "fluxzy.cli");
+            return Create(setting.CaCertificate.GetX509Certificate().ExportCertificatePem(),
+                Path.Combine(Path.GetTempPath(), "fluxzy.cli"), instanceIdentifier);
+        }
 
+        public static ExportedCertificateAuthority Create(string certificatePem, string directory, string identifier)
+        {
             Directory.CreateDirectory(directory);
 
-            var certificatePath = Path.Combine(directory, $"ca-{instanceIdentifier}.pem");
-            var bundlePath = Path.Combine(directory, $"ca-bundle-{instanceIdentifier}.pem");
+            var certificatePath = Path.Combine(directory, $"ca-{identifier}.pem");
+            var bundlePath = Path.Combine(directory, $"ca-bundle-{identifier}.pem");
 
-            var certificatePem = setting.CaCertificate.GetX509Certificate().ExportCertificatePem();
+            certificatePem = certificatePem.Trim();
 
             File.WriteAllText(certificatePath, certificatePem + "\n");
 
