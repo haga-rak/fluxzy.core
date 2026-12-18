@@ -18,7 +18,7 @@ namespace Fluxzy.Cli.Commands.Diffs
         public static readonly IReadOnlyCollection<string> DefaultIgnoredHeaders = new[] {
             "date", "age", "expires", "set-cookie", "cookie", "x-request-id", "x-correlation-id",
             "x-amzn-requestid", "x-amzn-trace-id", "traceparent", "tracestate", "cf-ray", "report-to",
-            "nel", "server-timing"
+            "nel", "server-timing", "proxy-connection"
         };
 
         public HashSet<string> IgnoredHeaders { get; init; } =
