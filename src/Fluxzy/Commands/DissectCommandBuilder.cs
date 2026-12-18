@@ -94,20 +94,31 @@ namespace Fluxzy.Cli.Commands
             };
             
             var outFileOption = new Option<FileInfo>(
-                "output-file",
-                description: "Input file or directory",
+                "--output-file",
+                description: "The pcapng file to create",
                 parseArgument: a => new FileInfo(a.Tokens.First().Value))
             {
-                Arity = ArgumentArity.ExactlyOne,
-                IsRequired = true,
+                Arity = ArgumentArity.ExactlyOne
             };
 
             outFileOption.AddAlias("-o");
 
+            // The name this option had before it got its dashes: still read, no longer shown
+            var legacyOutFileOption = new Option<FileInfo>(
+                "output-file",
+                parseArgument: a => new FileInfo(a.Tokens.First().Value))
+            {
+                Arity = ArgumentArity.ExactlyOne,
+                IsHidden = true
+            };
+
             exportCommand.AddArgument(inputFileOrDirectory);
             exportCommand.AddOption(outFileOption);
+            exportCommand.AddOption(legacyOutFileOption);
 
-            exportCommand.SetHandler((fileOrDirectory, outFile) => {
+            exportCommand.SetHandler((fileOrDirectory, outFileValue, legacyOutFile) => {
+                var outFile = outFileValue ?? legacyOutFile
+                    ?? throw new ArgumentException("Option '--output-file' is required.");
 
                 if (File.Exists(fileOrDirectory)) {
                     using var outStream = File.Create(outFile.FullName);
@@ -128,7 +139,7 @@ namespace Fluxzy.Cli.Commands
                 }
 
                 throw new InvalidOperationException($"{fileOrDirectory} is neither a file or a directory");
-            }, inputFileOrDirectory, outFileOption);
+            }, inputFileOrDirectory, outFileOption, legacyOutFileOption);
 
             return exportCommand;
         }

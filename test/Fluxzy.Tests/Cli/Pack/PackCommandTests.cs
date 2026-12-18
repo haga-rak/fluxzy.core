@@ -93,5 +93,23 @@ namespace Fluxzy.Tests.Cli.Pack
 
             Assert.Equal(1, runResult.ExitCode);
         }
+
+        [Theory]
+        [InlineData("--format")]
+        [InlineData("-f")]
+        [InlineData("f")]
+        public async Task Format_Option_Overrides_The_Extension(string option)
+        {
+            // The extension says nothing, the option decides. "f" is the former spelling.
+            var fileName = $"Drop/format-option-{option.TrimStart('-')}{option.Length}.bin";
+
+            var runResult = await InternalRun("_Files/Archives/pink-floyd.fxzy", fileName, option, "har");
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(fileName));
+
+            Assert.Equal(18, document.RootElement.GetProperty("log").GetProperty("entries").GetArrayLength());
+        }
     }
 }
