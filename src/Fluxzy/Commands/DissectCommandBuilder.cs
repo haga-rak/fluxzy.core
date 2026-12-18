@@ -22,6 +22,18 @@ namespace Fluxzy.Cli.Commands
 {
     public class DissectCommandBuilder
     {
+        // HAR and SAZ inputs converted for the time of the command
+        private readonly List<ImportedArchive> _importedArchives = new();
+
+        private void ReleaseImportedArchives()
+        {
+            foreach (var importedArchive in _importedArchives) {
+                importedArchive.Dispose();
+            }
+
+            _importedArchives.Clear();
+        }
+
         public Command Build()
         {
             var command = new Command("dissect",
@@ -121,7 +133,7 @@ namespace Fluxzy.Cli.Commands
         }
 
 
-        private static Command BuildSummaryCommand()
+        private Command BuildSummaryCommand()
         {
             var summaryCommand = new Command("summary",
                 "Print an overview of an archive: counts, hosts, status and method histograms, errors, time span.");
@@ -158,36 +170,42 @@ namespace Fluxzy.Cli.Commands
                 var outputFile = context.ParseResult.GetValueForOption(outFileOption);
                 var maxHosts = context.ParseResult.GetValueForOption(maxHostsOption);
 
-                var source = context.ParseResult.GetValueForArgument(archiveReaderArgument) is DirectoryArchiveReader
-                    ? "directory"
-                    : "file";
-
                 var sourceName = context.ParseResult.Tokens
                                         .Select(t => t.Value)
                                         .FirstOrDefault(v => File.Exists(v) || Directory.Exists(v)) ?? string.Empty;
 
-                var summary = ArchiveSummaryBuilder.Build(archiveReader, sourceName, source, maxHosts,
-                    context.ParseResult.GetValueForOption(groupByOption),
-                    context.ParseResult.GetValueForOption(maxGroupsOption));
+                // An imported file is read from a directory but remains a file for the caller
+                var source = Directory.Exists(sourceName) ? "directory" : "file";
 
-                outputFile?.Directory?.Create();
+                try {
+                    using var _ = archiveReader;
 
-                var stdout = outputFile != null ? outputFile.Create() :
-                    context.Console is OutputConsole outputConsole ?
-                        outputConsole.BinaryStdout : Console.OpenStandardOutput();
+                    var summary = ArchiveSummaryBuilder.Build(archiveReader, sourceName, source, maxHosts,
+                        context.ParseResult.GetValueForOption(groupByOption),
+                        context.ParseResult.GetValueForOption(maxGroupsOption));
 
-                await using var writer = new StreamWriter(stdout, new UTF8Encoding(false),
-                    leaveOpen: outputFile == null);
+                    outputFile?.Directory?.Create();
 
-                if (json) {
-                    await writer.WriteAsync(JsonSerializer.Serialize(summary, DissectJsonOptions.Indented));
-                    await writer.WriteLineAsync();
+                    var stdout = outputFile != null ? outputFile.Create() :
+                        context.Console is OutputConsole outputConsole ?
+                            outputConsole.BinaryStdout : Console.OpenStandardOutput();
+
+                    await using var writer = new StreamWriter(stdout, new UTF8Encoding(false),
+                        leaveOpen: outputFile == null);
+
+                    if (json) {
+                        await writer.WriteAsync(JsonSerializer.Serialize(summary, DissectJsonOptions.Indented));
+                        await writer.WriteLineAsync();
+                    }
+                    else {
+                        ArchiveSummaryTextWriter.Write(summary, writer);
+                    }
+
+                    await writer.FlushAsync();
                 }
-                else {
-                    ArchiveSummaryTextWriter.Write(summary, writer);
+                finally {
+                    ReleaseImportedArchives();
                 }
-
-                await writer.FlushAsync();
             });
 
             return summaryCommand;
@@ -243,6 +261,8 @@ namespace Fluxzy.Cli.Commands
             Stream? outputFileStream = null;
 
             try {
+                using var _ = archiveReader;
+
                 var stdout = outputFile != null ? (outputFileStream = outputFile.Create()) :
                     (context.Console is OutputConsole outputConsole ?
                         outputConsole.BinaryStdout : Console.OpenStandardOutput());
@@ -258,14 +278,15 @@ namespace Fluxzy.Cli.Commands
             finally {
                 // ReSharper disable once MethodHasAsyncOverload
                 outputFileStream?.Dispose();
+                ReleaseImportedArchives();
             }
         }
 
-        private static Argument<IArchiveReader> CreateInputFileOrDirectoryArgument()
+        private Argument<IArchiveReader> CreateInputFileOrDirectoryArgument()
         {
             var argument = new Argument<IArchiveReader>(
                   "input-file-or-directory",
-                  description: "A fluxzy file or directory to dissect",
+                  description: "A fluxzy archive, a HAR or SAZ file, or a dump directory to dissect",
                   parse: t => {
                       var inputFileOrDirectory = t.Tokens.First().Value;
 
@@ -275,7 +296,15 @@ namespace Fluxzy.Cli.Commands
                           }
 
                           if (File.Exists(inputFileOrDirectory)) {
-                              return new FluxzyArchiveReader(inputFileOrDirectory);
+                              var importedArchive = ImportedArchive.TryImport(inputFileOrDirectory);
+
+                              if (importedArchive == null) {
+                                  return new FluxzyArchiveReader(inputFileOrDirectory);
+                              }
+
+                              _importedArchives.Add(importedArchive);
+
+                              return new DirectoryArchiveReader(importedArchive.Directory);
                           }
 
                           t.ErrorMessage = $"Input file or directory \"{inputFileOrDirectory}\" does not exists";

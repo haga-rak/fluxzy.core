@@ -11,7 +11,7 @@ namespace Fluxzy.Cli.Commands
     {
         public Command Build()
         {
-            var command = new Command("pack", "Export a fluxzy result directory to a specific archive format");
+            var command = new Command("pack", "Export a fluxzy result directory to a specific archive format, or convert an archive file to another format");
 
             var inputDirectoryArgument = BuildInputDirectoryOption();
             var outputFileArgument = BuildOutputFileArgument();
@@ -22,8 +22,18 @@ namespace Fluxzy.Cli.Commands
             command.Add(outputFileFormatOption);
 
             command.SetHandler(async (directory, outputFile, format) => {
+                // An archive file is converted: it is unpacked to a directory first
+                using var importedArchive = !directory.Exists && File.Exists(directory.FullName)
+                    ? ImportedArchive.TryUnpack(directory.FullName)
+                    : null;
+
+                if (importedArchive != null) {
+                    directory = new DirectoryInfo(importedArchive.Directory);
+                }
+
                 if (!directory.Exists)
-                    throw new InvalidOperationException($"Directory does not exists {directory.FullName}");
+                    throw new InvalidOperationException(
+                        $"{directory.FullName} is neither a directory nor a fluxzy, HAR or SAZ archive");
 
                 outputFile.Directory?.Create();
 
@@ -43,7 +53,7 @@ namespace Fluxzy.Cli.Commands
         {
             var argument = new Argument<DirectoryInfo>(
                 "input-directory",
-                description: "a fluxzy folder result to export",
+                description: "a fluxzy folder result to export, or an archive file (fxzy, har, saz) to convert",
                 parse: t => new DirectoryInfo(t.Tokens.First().Value)) {
                 Arity = ArgumentArity.ExactlyOne
             };
@@ -55,7 +65,7 @@ namespace Fluxzy.Cli.Commands
         {
             var argument = new Argument<FileInfo>(
                 "output-file",
-                description: "a fluxzy folder result to export",
+                description: "the archive file to create",
                 parse: t => new FileInfo(t.Tokens.First().Value)) {
                 Arity = ArgumentArity.ExactlyOne
             };

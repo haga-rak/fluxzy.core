@@ -56,5 +56,42 @@ namespace Fluxzy.Tests.Cli.Pack
             Assert.Equal(0, runResult.ExitCode);
             Assert.True(File.Exists(fileName));
         }
+
+        [Fact]
+        public async Task Fluxzy_Archive_To_HttpArchive()
+        {
+            var fileName = $"Drop/{nameof(Fluxzy_Archive_To_HttpArchive)}.har";
+
+            var runResult = await InternalRun("_Files/Archives/pink-floyd.fxzy", fileName);
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(fileName));
+
+            Assert.Equal(18, document.RootElement.GetProperty("log").GetProperty("entries").GetArrayLength());
+        }
+
+        [Fact]
+        public async Task HttpArchive_To_Fluxzy_Archive()
+        {
+            var fileName = $"Drop/{nameof(HttpArchive_To_Fluxzy_Archive)}.fxzy";
+
+            var runResult = await InternalRun("_Files/Archives/with-payload.har", fileName);
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            using var archiveReader = new Fluxzy.Readers.FluxzyArchiveReader(fileName);
+            var exchange = Assert.Single(archiveReader.ReadAllExchanges());
+
+            Assert.Equal("https://httpbin.org/post", exchange.FullUrl);
+        }
+
+        [Fact]
+        public async Task Unknown_Input_Fails()
+        {
+            var runResult = await InternalRun("_Files/Archives/test.json", "Drop/unknown-input.fxzy");
+
+            Assert.Equal(1, runResult.ExitCode);
+        }
     }
 }
