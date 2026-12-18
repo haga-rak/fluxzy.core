@@ -1,5 +1,6 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -69,6 +70,21 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
                 var ttfb = h.AvgTtfbMs == null ? "-" : $"{h.AvgTtfbMs}ms";
                 w.WriteLine($"  {h.Host.PadRight(hostWidth)}  {h.Count,6}  {h.Errors,6}  {h.Received,10}  {ttfb,10}");
             }
+
+            if (s.Groups != null) {
+                w.WriteLine();
+                w.WriteLine($"By {s.GroupBy} (top {s.Groups.Count})");
+
+                var keyWidth = Math.Max(3, s.Groups.Count == 0 ? 0 : s.Groups.Max(g => g.Key.Length));
+
+                w.WriteLine($"  {"key".PadRight(keyWidth)}  {"count",6}  {"errors",6}  {"bodies",10}" +
+                            $"  {"avg",10}  {"p95",10}  {"max",10}");
+
+                foreach (var g in s.Groups) {
+                    w.WriteLine($"  {g.Key.PadRight(keyWidth)}  {g.Count,6}  {g.Errors,6}  {g.ResponseBodies,10}" +
+                                $"  {Ms(g.AvgDurationMs),10}  {Ms(g.P95DurationMs),10}  {Ms(g.MaxDurationMs),10}");
+                }
+            }
         }
 
         private static void WriteHistogram(TextWriter w, string title, IEnumerable<(string Key, int Count)> items)
@@ -80,6 +96,11 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
             }
 
             w.WriteLine($"{title,-16}: {string.Join(", ", list.Select(i => $"{i.Key}={i.Count}"))}");
+        }
+
+        private static string Ms(double? value)
+        {
+            return value == null ? "-" : $"{value}ms";
         }
 
         private static string Join(IEnumerable<int> ids)

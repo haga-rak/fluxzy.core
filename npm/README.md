@@ -134,6 +134,8 @@ Commands:
   cert, certificate                       Manage root certificates
   pack <input-directory> <output-file>    Export to a specific archive format
   dis, dissect <input-file-or-directory>  Read a previously captured archive
+  diff <a> <b>                            Compare two captures or two exchanges
+  replay <input-file-or-directory>        Send the requests of a capture again
 ```
 
 Run `fluxzy start --help` for the full list of options.

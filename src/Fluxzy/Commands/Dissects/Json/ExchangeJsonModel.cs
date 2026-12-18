@@ -80,8 +80,14 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
 
         public List<HeaderJsonModel>? ResponseHeaders { get; init; }
 
+        /// <summary>
+        /// Present on websocket exchanges when asked with --with-ws
+        /// </summary>
+        public List<WebSocketMessageJsonModel>? WebSocketMessages { get; init; }
+
         public static ExchangeJsonModel Create(ExchangeInfo exchange, ConnectionInfo? connection,
-            IArchiveReader? reader, bool withHeaders = false)
+            IArchiveReader? reader, bool withHeaders = false, bool withWebSocketMessages = false,
+            int? maxBodyBytes = null)
         {
             var metrics = exchange.Metrics;
             var start = metrics.ReceivedFromProxy;
@@ -126,7 +132,10 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
                     Message = e.Message
                 }).ToList(),
                 RequestHeaders = withHeaders ? Headers(exchange.GetRequestHeaders()) : null,
-                ResponseHeaders = withHeaders ? Headers(exchange.GetResponseHeaders()) : null
+                ResponseHeaders = withHeaders ? Headers(exchange.GetResponseHeaders()) : null,
+                WebSocketMessages = withWebSocketMessages && exchange.IsWebSocket
+                    ? WebSocketMessageJsonModel.CreateAll(exchange, reader, maxBodyBytes)
+                    : null
             };
         }
 

@@ -12,8 +12,12 @@ namespace Fluxzy.Cli.Commands.Dissects
             DissectOutputMode outputMode = DissectOutputMode.Format,
             ExchangeFilterOptions? filter = null,
             bool withHeaders = false,
-            int? maxBodyBytes = null)
+            int? maxBodyBytes = null,
+            string? sort = null,
+            bool withWebSocketMessages = false)
         {
+            WithWebSocketMessages = withWebSocketMessages;
+            Sort = sort;
             WithHeaders = withHeaders;
             MaxBodyBytes = maxBodyBytes;
             MustBeUnique = mustBeUnique;
@@ -25,7 +29,14 @@ namespace Fluxzy.Cli.Commands.Dissects
 
         public ExchangeFilterOptions Filter { get; }
 
+        /// <summary>
+        /// A <see cref="ExchangeSorter" /> expression, archive order when null
+        /// </summary>
+        public string? Sort { get; }
+
         public bool WithHeaders { get; }
+
+        public bool WithWebSocketMessages { get; }
 
         public int? MaxBodyBytes { get; }
 

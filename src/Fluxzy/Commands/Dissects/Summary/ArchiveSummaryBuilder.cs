@@ -9,9 +9,63 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
 {
     internal static class ArchiveSummaryBuilder
     {
-        public static ArchiveSummary Build(IArchiveReader reader, string source, string sourceType,
-            int maxHosts = 20)
+        public static readonly IReadOnlyCollection<string> GroupKeys = new[] {
+            "host", "path", "status", "content-type", "method"
+        };
+
+        private static Func<ExchangeInfo, string> CreateGroupKey(string groupBy)
         {
+            return groupBy.Trim().ToLowerInvariant() switch {
+                "host" => e => e.KnownAuthority,
+                // Without the query, which is what makes two calls of one endpoint differ
+                "path" => e => $"{e.KnownAuthority}{WithoutQuery(e.Path)}",
+                "status" => e => e.StatusCode == 0 ? "none" : e.StatusCode.ToString(),
+                "content-type" => e => e.ContentType ?? "unknown",
+                "method" => e => e.Method,
+                _ => throw new ArgumentException(
+                    $"Invalid --group-by value \"{groupBy}\". Use one of: {string.Join(", ", GroupKeys)}")
+            };
+        }
+
+        private static string WithoutQuery(string path)
+        {
+            var query = path.IndexOf('?');
+
+            return query < 0 ? path : path[..query];
+        }
+
+        private class GroupAccumulator
+        {
+            public int Count;
+            public int Errors;
+            public long ResponseBodies;
+            public readonly List<double> Durations = new();
+
+            public GroupStat ToStat(string key)
+            {
+                Durations.Sort();
+
+                return new GroupStat {
+                    Key = key,
+                    Count = Count,
+                    Errors = Errors,
+                    ResponseBodies = ResponseBodies,
+                    AvgDurationMs = Durations.Count == 0 ? null : Math.Round(Durations.Average(), 2),
+                    // Nearest rank
+                    P95DurationMs = Durations.Count == 0
+                        ? null
+                        : Durations[Math.Max(0, (int) Math.Ceiling(Durations.Count * 0.95) - 1)],
+                    MaxDurationMs = Durations.Count == 0 ? null : Durations[^1]
+                };
+            }
+        }
+
+        public static ArchiveSummary Build(IArchiveReader reader, string source, string sourceType,
+            int maxHosts = 20, string? groupBy = null, int maxGroups = 20)
+        {
+            var groupKey = groupBy == null ? null : CreateGroupKey(groupBy);
+            var perGroup = new Dictionary<string, GroupAccumulator>();
+
             var exchanges = reader.ReadAllExchanges().ToList();
             var connections = reader.ReadAllConnections().ToList();
             var connectionMap = connections.ToDictionary(c => c.Id, c => c);
@@ -104,6 +158,27 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
                     last = effectiveEnd;
                 }
 
+                if (groupKey != null) {
+                    var key = groupKey(e);
+
+                    if (!perGroup.TryGetValue(key, out var group)) {
+                        group = perGroup[key] = new GroupAccumulator();
+                    }
+
+                    group.Count++;
+                    group.ResponseBodies += Math.Max(0, reader.GetResponseBodyLength(e.Id));
+
+                    if (status >= 400 || e.ClientErrors.Count > 0) {
+                        group.Errors++;
+                    }
+
+                    var duration = ExchangeTimings.DurationMs(e);
+
+                    if (duration != null) {
+                        group.Durations.Add(duration.Value);
+                    }
+                }
+
                 if (!perHost.TryGetValue(e.KnownAuthority, out var acc)) {
                     acc = perHost[e.KnownAuthority] = new HostAccumulator();
                 }
@@ -188,6 +263,14 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
                 HttpVersions = httpVersions,
                 ContentTypes = contentTypes,
                 Hosts = hosts,
+                GroupBy = groupKey == null ? null : groupBy!.Trim().ToLowerInvariant(),
+                Groups = groupKey == null
+                    ? null
+                    : perGroup.OrderByDescending(kv => kv.Value.Count)
+                              .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+                              .Take(maxGroups)
+                              .Select(kv => kv.Value.ToStat(kv.Key))
+                              .ToList(),
                 Errors = new ErrorStats {
                     Http4xx = http4xx,
                     Http5xx = http5xx,

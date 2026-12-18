@@ -42,6 +42,12 @@
     <None Update="_Files\Archives\testarchive.saz">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </None>
+    <None Update="_Files\Archives\with-payload.har">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="_Files\Archives\minimal.har">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="_Files\Archives\with-request-payload.fxzy">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
