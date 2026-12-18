@@ -75,8 +75,19 @@ namespace Fluxzy.Tests.Cli.Dissects
             Assert.Equal("file", doc.RootElement.GetProperty("sourceType").GetString());
             Assert.Equal(1, doc.RootElement.GetProperty("exchanges").GetProperty("total").GetInt32());
 
-            // Other tests may convert at the same time: only directories that appeared and stayed count
-            Assert.DoesNotContain(ImportDirectories().Except(before), HoldsTheHarOfThisTest);
+            // Another test may be converting the same file right now, and its directory looks the same
+            // as one this command would have left. Such a directory goes away by itself: only what
+            // is still there after a while was left behind.
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            var remaining = ImportDirectories().Except(before).Where(HoldsTheHarOfThisTest).ToList();
+
+            while (remaining.Count > 0 && DateTime.UtcNow < deadline) {
+                await Task.Delay(100);
+
+                remaining = remaining.Where(d => Directory.Exists(d) && HoldsTheHarOfThisTest(d)).ToList();
+            }
+
+            Assert.Empty(remaining);
         }
     }
 }

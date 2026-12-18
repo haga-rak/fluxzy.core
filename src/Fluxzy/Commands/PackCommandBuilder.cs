@@ -21,7 +21,17 @@ namespace Fluxzy.Cli.Commands
             command.Add(outputFileArgument);
             command.Add(outputFileFormatOption);
 
-            command.SetHandler(async (directory, outputFile, format) => {
+            // The name the format option had before it got its dash: still read, no longer shown
+            var legacyFormatOption = new Option<string>("f", getDefaultValue: () => null!) {
+                Arity = ArgumentArity.ExactlyOne,
+                IsHidden = true
+            };
+
+            command.Add(legacyFormatOption);
+
+            command.SetHandler(async (directory, outputFile, formatValue, legacyFormat) => {
+                var format = formatValue ?? legacyFormat;
+
                 // An archive file is converted: it is unpacked to a directory first
                 using var importedArchive = !directory.Exists && File.Exists(directory.FullName)
                     ? ImportedArchive.TryUnpack(directory.FullName)
@@ -44,7 +54,7 @@ namespace Fluxzy.Cli.Commands
                 using var outputFileStream = outputFile.Create();
 
                 await packager.Pack(directory.FullName, outputFileStream, null);
-            }, inputDirectoryArgument, outputFileArgument, outputFileFormatOption);
+            }, inputDirectoryArgument, outputFileArgument, outputFileFormatOption, legacyFormatOption);
 
             return command;
         }
@@ -76,13 +86,14 @@ namespace Fluxzy.Cli.Commands
         private static Option<string> BuildOutputFileFormatOption()
         {
             var option = new Option<string>(
-                "f",
-                description: "The output file format among fluxzy, har and saz",
+                "--format",
+                description: "The output file format among fluxzy, har and saz. " +
+                             "Inferred from the extension of the output file when left out",
                 getDefaultValue: () => null!) {
                 Arity = ArgumentArity.ExactlyOne
             };
 
-            option.AddAlias("--format");
+            option.AddAlias("-f");
 
             return option;
         }
