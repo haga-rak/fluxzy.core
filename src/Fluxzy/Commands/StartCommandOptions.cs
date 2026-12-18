@@ -93,6 +93,20 @@ namespace Fluxzy.Cli.Commands
             return option;
         }
 
+        public static Option CreateNdJsonOption()
+        {
+            var option = new Option<bool>(
+                "--ndjson",
+                "Print one JSON object per completed exchange on stdout (newline delimited), with the schema " +
+                "of `dissect --ndjson`. Status messages go to stderr. Body lengths are present only when the " +
+                "session is archived (-d or -o)");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
         public static Option CreateTimeoutOption()
         {
             var option = new Option<int?>(

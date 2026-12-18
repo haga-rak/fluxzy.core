@@ -99,6 +99,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateSkipInternalRulesOption());
             command.AddOption(StartCommandOptions.CreateReadyFileOption());
             command.AddOption(StartCommandOptions.CreateWatchRulesOption());
+            command.AddOption(StartCommandOptions.CreateNdJsonOption());
             command.AddOption(StartCommandOptions.CreateTimeoutOption());
             command.AddOption(StartCommandOptions.CreateIdleTimeoutOption());
 
@@ -122,17 +123,21 @@ namespace Fluxzy.Cli.Commands
             CaptureSessionOptions sessionOptions)
         {
             var console = invocationContext.Console;
+            var ndJson = invocationContext.ValueOrDefault<bool>("ndjson");
+
+            // The exchanges take stdout
+            var statusOutput = ndJson ? StatusOutput.StandardError : sessionOptions.StatusOutput;
 
             // Status messages leave stdout when it belongs to something else. The startup
             // diagnostics that start has always printed on stdout follow them, except that
             // they are never dropped.
-            var status = sessionOptions.StatusOutput switch {
+            var status = statusOutput switch {
                 StatusOutput.StandardOutput => console.Out,
                 StatusOutput.StandardError => console.Error,
                 _ => NullStreamWriter.Instance
             };
 
-            var diagnostic = sessionOptions.StatusOutput == StatusOutput.StandardOutput
+            var diagnostic = statusOutput == StatusOutput.StandardOutput
                 ? console.Out
                 : console.Error;
 
@@ -313,6 +318,13 @@ namespace Fluxzy.Cli.Commands
                 }
             }
 
+            if (ndJson && prettyOutput) {
+                console.Error.WriteLine("--ndjson cannot be used with --pretty");
+                invocationContext.ExitCode = 1;
+
+                return;
+            }
+
             if (watchRules && (ruleStdin || ruleFile == null)) {
                 console.Error.WriteLine(ruleStdin
                     ? "--watch-rules cannot be used with --rule-stdin"
@@ -405,6 +417,11 @@ namespace Fluxzy.Cli.Commands
                         timeout == null ? null : TimeSpan.FromSeconds(timeout.Value),
                         idleTimeout == null ? null : TimeSpan.FromSeconds(idleTimeout.Value),
                         readyFileInfo == null ? null : SessionStopConditions.GetStopFilePath(readyFileInfo.FullName));
+
+                    using var liveExchangeWriter = ndJson
+                        ? new LiveExchangeWriter(proxy, console,
+                            archivingPolicy.Type == ArchivingPolicyType.Directory ? archivingPolicy.Directory : null)
+                        : null;
 
                     await using var ruleFileWatcher = watchRules
                         ? new RuleFileWatcher(proxy, ruleFile!, ruleContent!, status, console.Error)
