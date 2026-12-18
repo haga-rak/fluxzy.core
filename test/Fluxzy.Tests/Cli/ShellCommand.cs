@@ -29,8 +29,8 @@ namespace Fluxzy.Tests.Cli
                 "--print");
 
             Assert.Equal(0, runResult.ExitCode);
-            Assert.Contains("https_proxy='http://127.0.0.1:1234'", runResult.StdOut);
-            Assert.Contains("HTTPS_PROXY='http://127.0.0.1:1234'", runResult.StdOut);
+            Assert.Equal("http://127.0.0.1:1234", ReadVariable(runResult.StdOut!, "https_proxy"));
+            Assert.Equal("http://127.0.0.1:1234", ReadVariable(runResult.StdOut!, "HTTPS_PROXY"));
 
             var certificatePath = ReadVariable(runResult.StdOut!, "NODE_EXTRA_CA_CERTS");
             var bundlePath = ReadVariable(runResult.StdOut!, "SSL_CERT_FILE");
@@ -54,7 +54,7 @@ namespace Fluxzy.Tests.Cli
             var runResult = await InternalRun("--proxy", string.Format(proxyFormat, port), "--print");
 
             Assert.Equal(0, runResult.ExitCode);
-            Assert.Contains($"https_proxy='http://127.0.0.1:{port}'", runResult.StdOut);
+            Assert.Equal($"http://127.0.0.1:{port}", ReadVariable(runResult.StdOut!, "https_proxy"));
 
             var certificatePath = ReadVariable(runResult.StdOut!, "NODE_EXTRA_CA_CERTS");
 
