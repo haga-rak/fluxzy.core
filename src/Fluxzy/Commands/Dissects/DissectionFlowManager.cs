@@ -45,7 +45,7 @@ namespace Fluxzy.Cli.Commands.Dissects
                                                .ToDictionary(t => t.Id, t => t);
 
             var filter = dissectionOptions.Filter;
-            var matcher = filter.Compile();
+            var matcher = filter.Compile(archiveReader);
 
             IEnumerable<ExchangeInfo> query = exchangeInfos.Where(matcher.Match);
 

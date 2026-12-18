@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -38,6 +40,17 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(MethodOption);
             command.AddOption(StatusOption);
             command.AddOption(ContentTypeOption);
+            command.AddOption(UrlOption);
+            command.AddOption(HeaderOption);
+            command.AddOption(ResponseHeaderOption);
+            command.AddOption(GrepOption);
+            command.AddOption(GrepInOption);
+            command.AddOption(MinDurationOption);
+            command.AddOption(MinSizeOption);
+            command.AddOption(ErrorsOption);
+            command.AddOption(SinceIdOption);
+            command.AddOption(FromOption);
+            command.AddOption(ToOption);
             command.AddOption(OffsetOption);
             command.AddOption(LimitOption);
             command.AddOption(CreateFormatOption());
@@ -187,6 +200,17 @@ namespace Fluxzy.Cli.Commands
                 Method = context.ParseResult.GetValueForOption(MethodOption),
                 Status = context.ParseResult.GetValueForOption(StatusOption),
                 ContentType = context.ParseResult.GetValueForOption(ContentTypeOption),
+                Url = context.ParseResult.GetValueForOption(UrlOption),
+                RequestHeaders = context.ParseResult.GetValueForOption(HeaderOption),
+                ResponseHeaders = context.ParseResult.GetValueForOption(ResponseHeaderOption),
+                Grep = context.ParseResult.GetValueForOption(GrepOption),
+                GrepIn = context.ParseResult.GetValueForOption(GrepInOption),
+                MinDurationMs = context.ParseResult.GetValueForOption(MinDurationOption),
+                MinSize = context.ParseResult.GetValueForOption(MinSizeOption),
+                ErrorsOnly = context.ParseResult.GetValueForOption(ErrorsOption),
+                SinceId = context.ParseResult.GetValueForOption(SinceIdOption),
+                From = context.ParseResult.GetValueForOption(FromOption),
+                To = context.ParseResult.GetValueForOption(ToOption),
                 Offset = context.ParseResult.GetValueForOption(OffsetOption),
                 Limit = context.ParseResult.GetValueForOption(LimitOption)
             };
@@ -273,6 +297,76 @@ namespace Fluxzy.Cli.Commands
         private static readonly Option<string?> ContentTypeOption = new(
             "--content-type",
             "Keep exchanges whose simplified content type contains this text. Example: json");
+
+        private static readonly Option<string?> UrlOption = new(
+            "--url",
+            "Keep exchanges whose full url matches this glob. Wrap in slashes for a regex");
+
+        private static readonly Option<List<string>> HeaderOption = new(
+            "--header",
+            "Keep exchanges having this request header, as name or name=value where value is a glob " +
+            "or a regex in slashes. Example: --header \"accept=*json*\". Can be repeated") {
+            Arity = ArgumentArity.OneOrMore
+        };
+
+        private static readonly Option<List<string>> ResponseHeaderOption = new(
+            "--response-header",
+            "Keep exchanges having this response header, same syntax as --header. Can be repeated") {
+            Arity = ArgumentArity.OneOrMore
+        };
+
+        private static readonly Option<string?> GrepOption = new(
+            "--grep",
+            "Keep exchanges containing this text, case insensitive, in the url, the headers or the decoded " +
+            "bodies. Wrap in slashes for a regex. Bodies over 16 MB are not searched");
+
+        private static readonly Option<string?> GrepInOption = new(
+            "--grep-in",
+            "Where --grep looks, comma separated: url, headers, request-headers, response-headers, body, " +
+            "request-body, response-body. Everywhere by default");
+
+        private static readonly Option<double?> MinDurationOption = new(
+            "--min-duration",
+            "Keep exchanges that lasted at least this many milliseconds");
+
+        private static readonly Option<long?> MinSizeOption = new(
+            "--min-size",
+            "Keep exchanges whose response body has at least this many bytes as stored");
+
+        private static readonly Option<bool> ErrorsOption = new(
+            "--errors",
+            () => false,
+            "Keep exchanges that failed: transport error, status 528 or no response");
+
+        private static readonly Option<int?> SinceIdOption = new(
+            "--since-id",
+            "Keep exchanges whose id is greater than this one. Useful to poll a dump directory");
+
+        private static readonly Option<DateTime?> FromOption = new(
+            "--from",
+            parseArgument: ParseInstant,
+            description: "Keep exchanges started at this instant or later. " +
+                         "Example: 2026-12-18T14:15:24Z, UTC when no offset is given");
+
+        private static readonly Option<DateTime?> ToOption = new(
+            "--to",
+            parseArgument: ParseInstant,
+            description: "Keep exchanges started at this instant or earlier");
+
+        private static DateTime? ParseInstant(ArgumentResult result)
+        {
+            var rawValue = result.Tokens.First().Value;
+
+            if (!DateTime.TryParse(rawValue, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal
+                    | DateTimeStyles.AdjustToUniversal, out var instant)) {
+                result.ErrorMessage = $"Invalid instant `{rawValue}`. Example: 2026-12-18T14:15:24Z";
+
+                return null;
+            }
+
+            return instant;
+        }
 
         private static readonly Option<int> OffsetOption = new(
             "--offset",
