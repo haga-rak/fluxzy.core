@@ -51,6 +51,7 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(SinceIdOption);
             command.AddOption(FromOption);
             command.AddOption(ToOption);
+            command.AddOption(SortOption);
             command.AddOption(OffsetOption);
             command.AddOption(LimitOption);
             command.AddOption(CreateFormatOption());
@@ -134,10 +135,22 @@ namespace Fluxzy.Cli.Commands
                 description: "Number of hosts to list, most requested first",
                 getDefaultValue: () => 20);
 
+            var groupByOption = new Option<string?>(
+                "--group-by",
+                $"Add a breakdown by one of: {string.Join(", ", ArchiveSummaryBuilder.GroupKeys)}, " +
+                "with count, errors, bytes and duration per group");
+
+            var maxGroupsOption = new Option<int>(
+                "--max-groups",
+                description: "Number of groups to list, most requested first",
+                getDefaultValue: () => 20);
+
             summaryCommand.AddArgument(archiveReaderArgument);
             summaryCommand.AddOption(jsonOption);
             summaryCommand.AddOption(outFileOption);
             summaryCommand.AddOption(maxHostsOption);
+            summaryCommand.AddOption(groupByOption);
+            summaryCommand.AddOption(maxGroupsOption);
 
             summaryCommand.SetHandler(async context => {
                 var archiveReader = context.ParseResult.GetValueForArgument(archiveReaderArgument);
@@ -153,7 +166,9 @@ namespace Fluxzy.Cli.Commands
                                         .Select(t => t.Value)
                                         .FirstOrDefault(v => File.Exists(v) || Directory.Exists(v)) ?? string.Empty;
 
-                var summary = ArchiveSummaryBuilder.Build(archiveReader, sourceName, source, maxHosts);
+                var summary = ArchiveSummaryBuilder.Build(archiveReader, sourceName, source, maxHosts,
+                    context.ParseResult.GetValueForOption(groupByOption),
+                    context.ParseResult.GetValueForOption(maxGroupsOption));
 
                 outputFile?.Directory?.Create();
 
@@ -218,7 +233,8 @@ namespace Fluxzy.Cli.Commands
             var dissectionOptions = new DissectionOptions(mustBeUnique, exchangeIds?.ToHashSet(), format,
                 outputMode, filter,
                 context.ParseResult.GetValueForOption(WithHeadersOption),
-                context.ParseResult.GetValueForOption(MaxBodyBytesOption));
+                context.ParseResult.GetValueForOption(MaxBodyBytesOption),
+                context.ParseResult.GetValueForOption(SortOption));
             var flowManager = new DissectionFlowManager(new SequentialFormatter(),
                 FormatterRegistration.Formatters);
 
@@ -367,6 +383,12 @@ namespace Fluxzy.Cli.Commands
 
             return instant;
         }
+
+        private static readonly Option<string?> SortOption = new(
+            "--sort",
+            $"Order the matching exchanges by one of: {string.Join(", ", ExchangeSorter.Fields)}. " +
+            "Append :desc for the reverse order. Applied before --offset and --limit. " +
+            "Example: --sort duration:desc --limit 5");
 
         private static readonly Option<int> OffsetOption = new(
             "--offset",

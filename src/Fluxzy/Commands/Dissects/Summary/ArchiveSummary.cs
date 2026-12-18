@@ -45,6 +45,13 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
         public List<HostStat> Hosts { get; init; } = new();
 
         public ErrorStats Errors { get; init; } = new();
+
+        /// <summary>
+        /// The key of <see cref="Groups" />, null when no breakdown was asked
+        /// </summary>
+        public string? GroupBy { get; init; }
+
+        public List<GroupStat>? Groups { get; init; }
     }
 
     internal class ExchangeStats
@@ -104,6 +111,23 @@ namespace Fluxzy.Cli.Commands.Dissects.Summary
         public long Received { get; init; }
 
         public double? AvgTtfbMs { get; init; }
+    }
+
+    internal class GroupStat
+    {
+        public string Key { get; init; } = string.Empty;
+
+        public int Count { get; init; }
+
+        public int Errors { get; init; }
+
+        public long ResponseBodies { get; init; }
+
+        public double? AvgDurationMs { get; init; }
+
+        public double? P95DurationMs { get; init; }
+
+        public double? MaxDurationMs { get; init; }
     }
 
     internal class ErrorStats

@@ -49,6 +49,10 @@ namespace Fluxzy.Cli.Commands.Dissects
 
             IEnumerable<ExchangeInfo> query = exchangeInfos.Where(matcher.Match);
 
+            if (dissectionOptions.Sort != null) {
+                query = ExchangeSorter.Sort(query, dissectionOptions.Sort, archiveReader);
+            }
+
             if (filter.Offset > 0) {
                 query = query.Skip(filter.Offset);
             }

@@ -93,6 +93,55 @@ namespace Fluxzy.Tests.Cli.Dissects
         }
 
         [Fact]
+        public async Task Summary_Group_By_Path_Merges_Queries_Of_One_Endpoint()
+        {
+            var runResult = await InternalRun("summary", Archive, "--json", "--group-by", "PATH",
+                "--max-groups", "3");
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            using var doc = JsonDocument.Parse(runResult.StandardOutput.ReadAsString());
+            var root = doc.RootElement;
+            var first = root.GetProperty("groups")[0];
+
+            Assert.Equal("path", root.GetProperty("groupBy").GetString());
+            Assert.Equal(3, root.GetProperty("groups").GetArrayLength());
+            Assert.Equal("en.wikipedia.org/w/load.php", first.GetProperty("key").GetString());
+            Assert.Equal(5, first.GetProperty("count").GetInt32());
+            Assert.Equal(0, first.GetProperty("errors").GetInt32());
+            Assert.Equal(59573, first.GetProperty("responseBodies").GetInt64());
+            Assert.Equal(61.18, first.GetProperty("p95DurationMs").GetDouble());
+            Assert.Equal(61.18, first.GetProperty("maxDurationMs").GetDouble());
+        }
+
+        [Fact]
+        public async Task Summary_Group_By_Text()
+        {
+            var runResult = await InternalRun("summary", Archive, "--group-by", "content-type");
+
+            Assert.Equal(0, runResult.ExitCode);
+            Assert.Contains("By content-type", runResult.StandardOutput.ReadAsString());
+        }
+
+        [Fact]
+        public async Task Summary_Without_Group_By_Has_No_Groups()
+        {
+            var runResult = await InternalRun("summary", Archive, "--json");
+
+            using var doc = JsonDocument.Parse(runResult.StandardOutput.ReadAsString());
+
+            Assert.False(doc.RootElement.TryGetProperty("groups", out _));
+        }
+
+        [Fact]
+        public async Task Summary_Invalid_Group_By_Fails()
+        {
+            var runResult = await InternalRun("summary", Archive, "--group-by", "bogus");
+
+            Assert.Equal(1, runResult.ExitCode);
+        }
+
+        [Fact]
         public async Task Summary_Json()
         {
             var runResult = await InternalRun("summary", Archive, "--json", "--max-hosts", "2");

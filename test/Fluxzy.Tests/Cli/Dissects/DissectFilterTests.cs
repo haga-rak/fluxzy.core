@@ -78,6 +78,47 @@ namespace Fluxzy.Tests.Cli.Dissects
             Assert.Equal(expectedIds, string.Join(",", ids));
         }
 
+        [Theory]
+        [InlineData("duration:desc", "92,95,93")]
+        [InlineData("size:desc", "98,45,95")]
+        [InlineData("id:desc", "186,184,99")]
+        [InlineData("id", "45,47,49")]
+        [InlineData("status", "186,45,47")]
+        public async Task Sort_Orders_Before_Limit(string sort, string expectedIds)
+        {
+            var runResult = await InternalRun(Archive, "-f", "{id}", "--sort", sort, "--limit", "3");
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            var ids = runResult.StandardOutput.ReadAsString()
+                               .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            Assert.Equal(expectedIds, string.Join(",", ids));
+        }
+
+        [Fact]
+        public async Task Sort_Puts_Exchanges_Without_Value_Last()
+        {
+            // The websocket exchange has no duration
+            var runResult = await InternalRun(Archive, "-f", "{id}", "--sort", "duration");
+
+            var ids = runResult.StandardOutput.ReadAsString()
+                               .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            Assert.Equal(18, ids.Length);
+            Assert.Equal("186", ids[^1]);
+        }
+
+        [Theory]
+        [InlineData("bogus")]
+        [InlineData("duration:down")]
+        public async Task Invalid_Sort_Fails(string sort)
+        {
+            var runResult = await InternalRun(Archive, "--sort", sort);
+
+            Assert.Equal(1, runResult.ExitCode);
+        }
+
         [Fact]
         public async Task Header_Filters_Must_All_Match()
         {
