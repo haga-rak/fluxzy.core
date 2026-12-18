@@ -3,6 +3,8 @@
 using System;
 using System.CommandLine;
 using System.CommandLine.Builder;
+using System.CommandLine.Help;
+using System.CommandLine.Invocation;
 using System.CommandLine.IO;
 using System.CommandLine.Parsing;
 using System.Threading;
@@ -63,12 +65,26 @@ namespace Fluxzy.Cli
                         .UseEnvironmentVariableDirective()
                         .UseParseDirective()
                         .UseTypoCorrections()
-                        .UseParseErrorReporting()
+                        .AddMiddleware(async (context, next) => {
+                            if (context.ParseResult.Errors.Count > 0) {
+                                ErrorReporter.ReportUsage(context);
+                                context.ExitCode = 1;
+
+                                if (context.ParseResult.Tokens.Count == 0) {
+                                    // Called alone, fluxzy still shows what it can do
+                                    context.HelpBuilder.Write(new HelpContext(context.HelpBuilder,
+                                        context.ParseResult.CommandResult.Command,
+                                        context.Console.Out.CreateTextWriter(), context.ParseResult));
+                                }
+
+                                return;
+                            }
+
+                            await next(context);
+                        }, MiddlewareOrder.ErrorReporting)
                         .CancelOnProcessTermination()
                         .UseExceptionHandler((e, context) => {
-                            Console.ForegroundColor = ConsoleColor.Red;
-                            context.Console.Error.WriteLine(e.Message);
-                            Console.ResetColor();
+                            ErrorReporter.ReportFailure(context, e);
                             context.ExitCode = 1;
                         }, 1)
                         .Build();
