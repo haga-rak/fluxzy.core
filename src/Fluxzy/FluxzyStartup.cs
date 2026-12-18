@@ -55,6 +55,7 @@ namespace Fluxzy.Cli
             rootCommand.Add(dissectCommandBuilder.Build());
             rootCommand.Add(new Fluxzy.Cli.Commands.Diffs.DiffCommandBuilder().Build());
             rootCommand.Add(new Fluxzy.Cli.Commands.Replays.ReplayCommandBuilder().Build(token));
+            rootCommand.Add(new Fluxzy.Cli.Commands.Rules.RuleCommandBuilder().Build());
 
             var final = new CommandLineBuilder(rootCommand)
                         .UseVersionOption("-v", "--version")
