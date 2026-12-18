@@ -51,8 +51,7 @@ namespace Fluxzy.Cli.Commands
                     return _tempDumpDirectory;
                 }
 
-                var path = Path.Combine(Environment.ExpandEnvironmentVariables("%TEMP%"),
-                    "fluxzy.cli", _instanceIdentifier);
+                var path = Path.Combine(Path.GetTempPath(), "fluxzy.cli", _instanceIdentifier);
 
                 return _tempDumpDirectory = new DirectoryInfo(path);
             }
@@ -254,7 +253,9 @@ namespace Fluxzy.Cli.Commands
                 ? ArchivingPolicy.None
                 : ArchivingPolicy.CreateFromDirectory(dumpDirectory);
 
-            if (outFileInfo != null && archivingPolicy.Type == ArchivingPolicyType.None) {
+            var implicitDumpDirectory = outFileInfo != null && archivingPolicy.Type == ArchivingPolicyType.None;
+
+            if (implicitDumpDirectory) {
                 archivingPolicy = ArchivingPolicy.CreateFromDirectory(TempDumpDirectory);
             }
 
@@ -447,6 +448,15 @@ namespace Fluxzy.Cli.Commands
                         outFileInfo.FullName);
 
                     status.WriteLine("Packing output done.");
+
+                    if (implicitDumpDirectory) {
+                        // Nobody was told about this directory, the archive is the only output
+                        try {
+                            TempDumpDirectory.Delete(true);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                        }
+                    }
                 }
             }
             finally {
