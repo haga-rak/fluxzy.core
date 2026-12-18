@@ -110,6 +110,8 @@ Options:
 
 Commands:
   start                                   Start a capturing session
+  run <command>                           Run a command through a capturing session that ends when the command exits
+  stop <ready-file>                       End a capturing session started with --ready-file and wait until it is over
   cert, certificate                       Manage root certificates used by the fluxzy
   pack <input-directory> <output-file>    Export a fluxzy result directory to a specific archive format
   dis, dissect <input-file-or-directory>  Read content of a previously captured archive file or directory.
@@ -174,11 +176,53 @@ Options:
                                                        statistics panel [default: False]
   --pretty-max-rows <pretty-max-rows>                  Maximum number of exchanges to keep in the pretty output buffer
                                                        [default: 2000]
+  --ready-file <ready-file>                            Write a JSON file once the proxy accepts connections, holding the
+                                                       process id, the listen endpoints, the output paths and the paths of
+                                                       the root CA exported as PEM (alone, and appended to the system root
+                                                       certificates). The file is removed when the session is over. `fluxzy
+                                                       stop <ready-file>` ends the session from another process []
+  --watch-rules                                        Apply the rule file again each time it changes, without restarting. A
+                                                       file that is not valid leaves the current rules in place
+                                                       [default: False]
+  --ndjson                                             Print one JSON object per completed exchange on stdout (newline
+                                                       delimited), with the schema of `dissect --ndjson`. Status messages go
+                                                       to stderr. Body lengths are present only when the session is archived
+                                                       (-d or -o) [default: False]
+  --timeout <timeout>                                  End the session after this many seconds []
+  --idle-timeout <idle-timeout>                        End the session when no exchange is in progress and none happened for
+                                                       this many seconds []
   -?, -h, --help                                       Show help and usage information
 ```  
 </details>
 
 
+
+<details>
+    <summary>Scripting a capture</summary>
+
+Capture what a command sends, without handling the proxy yourself. The command gets the proxy and CA
+environment variables, and `fluxzy run` returns its exit code:
+
+```bash
+fluxzy run -o capture.fxzy -- curl https://www.example.com
+fluxzy dissect capture.fxzy --ndjson
+```
+
+Or keep a session in the background and end it when you are done:
+
+```bash
+fluxzy start -l 127.0.0.1:0 -o capture.fxzy --ready-file ready.json &
+
+# ready.json appears once the proxy accepts connections
+port=$(jq '.endpoints[0].port' ready.json)
+curl -x http://127.0.0.1:$port --cacert $(jq -r .caBundlePath ready.json) https://www.example.com
+
+fluxzy stop ready.json   # returns once capture.fxzy is packed
+```
+
+`--timeout` and `--idle-timeout` end a session on their own, `--watch-rules` applies the rule file again
+when it changes, and `--ndjson` prints each exchange as a JSON line while the session runs.
+</details>
 
 <details>
     <summary>Usage overview </summary>

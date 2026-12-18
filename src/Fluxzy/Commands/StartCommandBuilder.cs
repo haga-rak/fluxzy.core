@@ -51,8 +51,7 @@ namespace Fluxzy.Cli.Commands
                     return _tempDumpDirectory;
                 }
 
-                var path = Path.Combine(Environment.ExpandEnvironmentVariables("%TEMP%"),
-                    "fluxzy.cli", _instanceIdentifier);
+                var path = Path.Combine(Path.GetTempPath(), "fluxzy.cli", _instanceIdentifier);
 
                 return _tempDumpDirectory = new DirectoryInfo(path);
             }
@@ -98,22 +97,58 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateProtoDirectoryOption());
             command.AddOption(StartCommandOptions.CreateTraceOption());
             command.AddOption(StartCommandOptions.CreateSkipInternalRulesOption());
+            command.AddOption(StartCommandOptions.CreateReadyFileOption());
+            command.AddOption(StartCommandOptions.CreateWatchRulesOption());
+            command.AddOption(StartCommandOptions.CreateNdJsonOption());
+            command.AddOption(StartCommandOptions.CreateTimeoutOption());
+            command.AddOption(StartCommandOptions.CreateIdleTimeoutOption());
 
             command.SetHandler(context => Run(context, cancellationToken));
 
             return command;
         }
 
-        public async Task Run(InvocationContext invocationContext, CancellationToken processToken)
+        public Task Run(InvocationContext invocationContext, CancellationToken processToken)
         {
+            return RunSession(invocationContext, processToken, new CaptureSessionOptions());
+        }
+
+        /// <summary>
+        /// Builds the proxy from the options of the invoked command, runs it until
+        /// <paramref name="sessionOptions"/> body ends or the session is cancelled, then packs the output.
+        /// Options that the invoked command does not declare take their default value.
+        /// </summary>
+        internal async Task RunSession(
+            InvocationContext invocationContext, CancellationToken processToken,
+            CaptureSessionOptions sessionOptions)
+        {
+            var console = invocationContext.Console;
+            var ndJson = invocationContext.ValueOrDefault<bool>("ndjson");
+
+            // The exchanges take stdout
+            var statusOutput = ndJson ? StatusOutput.StandardError : sessionOptions.StatusOutput;
+
+            // Status messages leave stdout when it belongs to something else. The startup
+            // diagnostics that start has always printed on stdout follow them, except that
+            // they are never dropped.
+            var status = statusOutput switch {
+                StatusOutput.StandardOutput => console.Out,
+                StatusOutput.StandardError => console.Error,
+                _ => NullStreamWriter.Instance
+            };
+
+            var diagnostic = statusOutput == StatusOutput.StandardOutput
+                ? console.Out
+                : console.Error;
+
             var proxyStartUpSetting = FluxzySetting.CreateDefault();
 
             var listenInterfaces = invocationContext.Value<List<IPEndPoint>>("listen-interface");
-            var listenLocalHost = invocationContext.Value<bool>("llo");
-            var listenAnyInterfaces = invocationContext.Value<bool>("lany");
+            var listenLocalHost = invocationContext.ValueOrDefault<bool>("llo");
+            var listenAnyInterfaces = invocationContext.ValueOrDefault<bool>("lany");
             var outFileInfo = invocationContext.Value<FileInfo?>("output-file");
             var dumpDirectory = invocationContext.Value<DirectoryInfo?>("dump-folder");
-            var registerAsSystemProxy = invocationContext.Value<bool>("system-proxy");
+            var registerAsSystemProxy = invocationContext.ValueOrDefault<bool>("system-proxy");
             var skipRemoteCertificateValidation = invocationContext.Value<bool>("insecure");
             var skipDecryption = invocationContext.Value<bool>("skip-ssl-decryption");
             var includeTcpDump = invocationContext.Value<bool>("include-dump");
@@ -129,21 +164,25 @@ namespace Fluxzy.Cli.Commands
             var bouncyCastle = invocationContext.Value<bool>("bouncy-castle");
             var requestBuffer = invocationContext.Value<int?>("request-buffer");
             var maxConnectionPerHost = invocationContext.Value<int>("max-upstream-connection");
-            var count = invocationContext.Value<int?>("max-capture-count");
+            var count = invocationContext.ValueOrDefault<int?>("max-capture-count");
             var use502 = invocationContext.Value<bool>("use-502");
-            var proxyMode = invocationContext.Value<ProxyMode>("mode");
-            var modeReversePort = invocationContext.Value<int?>("mode-reverse-port");
+            var proxyMode = invocationContext.ValueOrDefault<ProxyMode>("mode");
+            var modeReversePort = invocationContext.ValueOrDefault<int?>("mode-reverse-port");
             var proxyBasicAuthCredential = invocationContext.Value<NetworkCredential?>("proxy-auth-basic");
             var enableProcessTracking = invocationContext.Value<bool>("enable-process-tracking");
             var noAndroidEmulator = invocationContext.Value<bool>("no-android-emulator");
-            var prettyOutput = invocationContext.Value<bool>("pretty");
-            var prettyMaxRows = invocationContext.Value<int>("pretty-max-rows");
+            var prettyOutput = invocationContext.ValueOrDefault<bool>("pretty");
+            var prettyMaxRows = invocationContext.ValueOrDefault<int>("pretty-max-rows");
             var serveH2 = invocationContext.Value<bool>("serve-h2");
             var recoverHostNameFromSni = invocationContext.Value<bool>("recover-host-from-sni");
-            var enableDiscovery = invocationContext.Value<bool>("enable-discovery");
+            var enableDiscovery = invocationContext.ValueOrDefault<bool>("enable-discovery");
             var protoDirectories = invocationContext.Value<List<string>>("proto-dir");
             var traceMode = invocationContext.Value<TraceMode>("trace");
             var skipInternalRules = invocationContext.Value<bool>("skip-internal-rules");
+            var readyFileInfo = invocationContext.ValueOrDefault<FileInfo?>("ready-file");
+            var watchRules = invocationContext.ValueOrDefault<bool>("watch-rules");
+            var timeout = invocationContext.Value<int?>("timeout");
+            var idleTimeout = invocationContext.Value<int?>("idle-timeout");
 
             FluxzySharedSetting.Use528 = !use502;
 
@@ -226,7 +265,9 @@ namespace Fluxzy.Cli.Commands
                 ? ArchivingPolicy.None
                 : ArchivingPolicy.CreateFromDirectory(dumpDirectory);
 
-            if (outFileInfo != null && archivingPolicy.Type == ArchivingPolicyType.None) {
+            var implicitDumpDirectory = outFileInfo != null && archivingPolicy.Type == ArchivingPolicyType.None;
+
+            if (implicitDumpDirectory) {
                 archivingPolicy = ArchivingPolicy.CreateFromDirectory(TempDumpDirectory);
             }
 
@@ -239,7 +280,7 @@ namespace Fluxzy.Cli.Commands
                     proxyStartUpSetting.SetCaCertificate(cert);
                 }
                 catch (Exception ex) {
-                    invocationContext.BindingContext.Console.WriteLine($"Error while reading cert-file : {ex.Message}");
+                    diagnostic.WriteLine($"Error while reading cert-file : {ex.Message}");
                     invocationContext.ExitCode = 1;
 
                     return;
@@ -247,7 +288,7 @@ namespace Fluxzy.Cli.Commands
             }
 
             var ruleContent = ruleStdin
-                ? invocationContext.BindingContext.Console is OutputConsole oc
+                ? console is OutputConsole oc
                     ? oc.StandardInputContent
                     : await Console.In.ReadToEndAsync(cancellationToken)
                 : null;
@@ -267,25 +308,32 @@ namespace Fluxzy.Cli.Commands
 
             if (ruleContent != null) {
                 try {
-                    var ruleConfigParser = new RuleConfigParser();
-
-                    var ruleSet = ruleConfigParser.TryGetRuleSetFromYaml(ruleContent,
-                        out var errors);
-
-                    if (ruleSet == null && errors!.Any()) {
-                        throw new ArgumentException(string.Join("\r\n", errors!.Select(s => s.Message)));
-                    }
-
-                    if (ruleSet != null) {
-                        proxyStartUpSetting.AddAlterationRules(ruleSet.Rules.SelectMany(s => s.GetAllRules()));
-                    }
+                    proxyStartUpSetting.AddAlterationRules(RuleFileWatcher.Parse(ruleContent));
                 }
                 catch (Exception ex) {
-                    invocationContext.BindingContext.Console.WriteLine($"Error while reading rule file : {ex.Message}");
+                    diagnostic.WriteLine($"Error while reading rule file : {ex.Message}");
                     invocationContext.ExitCode = 1;
 
                     return;
                 }
+            }
+
+            if (ndJson && prettyOutput) {
+                console.Error.WriteLine("--ndjson cannot be used with --pretty");
+                invocationContext.ExitCode = 1;
+
+                return;
+            }
+
+            if (watchRules && (ruleStdin || ruleFile == null)) {
+                console.Error.WriteLine(ruleStdin
+                    ? "--watch-rules cannot be used with --rule-stdin"
+                    : "--watch-rules needs a rule file: use --rule-file or put a fluxzy-rule.yaml " +
+                      "in the working directory");
+
+                invocationContext.ExitCode = 1;
+
+                return;
             }
 
             proxyStartUpSetting.SetArchivingPolicy(archivingPolicy);
@@ -321,111 +369,135 @@ namespace Fluxzy.Cli.Commands
 
             using var loggerFactory = CreateTraceLoggerFactory(traceMode);
 
-            // Scope owns the out-of-proc capture subprocess lifetime. It must be disposed
-            // BEFORE PackDirectoryToFile runs so the subprocess closes its pcapng FileStreams
-            // and flushes all buffered packet data to disk; otherwise small captures can sit
-            // in the 4 KB FileStream buffer and the packager's Length==0 skip drops them.
-            await using (var scope = new ProxyScope(() => new FluxzyNetOutOfProcessHost(), a => new OutOfProcessCaptureContext(a))) {
+            // Removed last, after packing: a missing ready file means the session is fully over
+            ReadyFile? readyFile = null;
 
-            if (!ValidateSetting(invocationContext, proxyStartUpSetting)) {
-                invocationContext.ExitCode = 1;
+            try {
+                // Scope owns the out-of-proc capture subprocess lifetime. It must be disposed
+                // BEFORE PackDirectoryToFile runs so the subprocess closes its pcapng FileStreams
+                // and flushes all buffered packet data to disk; otherwise small captures can sit
+                // in the 4 KB FileStream buffer and the packager's Length==0 skip drops them.
+                await using (var scope = new ProxyScope(() => new FluxzyNetOutOfProcessHost(),
+                                 a => new OutOfProcessCaptureContext(a))) {
+                    if (!ValidateSetting(diagnostic, console, proxyStartUpSetting)) {
+                        invocationContext.ExitCode = 1;
 
-                return;
-            }
+                        return;
+                    }
 
-            await using (var tcpConnectionProvider = proxyStartUpSetting.CaptureRawPacket
-                             ? await CapturedTcpConnectionProvider.Create(scope, proxyStartUpSetting.OutOfProcCapture)
-                             : ITcpConnectionProvider.Default) {
-                await using (var proxy = new Proxy(proxyStartUpSetting, certificateProvider,
-                                 new DefaultCertificateAuthorityManager(), tcpConnectionProvider, uaParserProvider,
-                                 externalCancellationSource: linkedTokenSource,
-                                 loggerFactory: loggerFactory)) {
+                    await using var tcpConnectionProvider = proxyStartUpSetting.CaptureRawPacket
+                        ? await CapturedTcpConnectionProvider.Create(scope, proxyStartUpSetting.OutOfProcCapture)
+                        : ITcpConnectionProvider.Default;
 
+                    await using var proxy = new Proxy(proxyStartUpSetting, certificateProvider,
+                        new DefaultCertificateAuthorityManager(), tcpConnectionProvider, uaParserProvider,
+                        externalCancellationSource: linkedTokenSource,
+                        loggerFactory: loggerFactory);
 
                     var endPoints = proxy.Run();
 
-                    invocationContext.BindingContext.Console
-                                     .WriteLine($"Listen on {string.Join(", ", endPoints.Select(s => s))}");
+                    status.WriteLine($"Listen on {string.Join(", ", endPoints.Select(s => s))}");
 
                     if (FluxzySharedSetting.BrotliAutoDisabled) {
-                        invocationContext.Console.Error.WriteLine(FluxzySharedSetting.BrotliAutoDisabledMessage);
+                        console.Error.WriteLine(FluxzySharedSetting.BrotliAutoDisabledMessage);
                     }
 
                     if (registerAsSystemProxy) {
                         var setting = await systemProxyManager.Register(endPoints, proxyStartUpSetting);
 
-                        invocationContext.Console.Out.WriteLine(
-                            $"Registered as system proxy on {setting.BoundHost}:{setting.ListenPort}");
+                        status.WriteLine($"Registered as system proxy on {setting.BoundHost}:{setting.ListenPort}");
                     }
 
-                    if (prettyOutput)
-                    {
-                        await using var renderer = new PrettyOutputRenderer(
-                            proxyStartUpSetting, prettyMaxRows, cancellationToken);
-                        renderer.SubscribeToProxy(proxy);
+                    if (readyFileInfo != null) {
+                        readyFile = ReadyFile.Write(readyFileInfo, _instanceIdentifier, endPoints,
+                            proxyStartUpSetting, outFileInfo);
+                    }
 
-                        try
-                        {
-                            await renderer.RunAsync();
-                        }
-                        catch (OperationCanceledException) {
-                        }
-                        finally {
-                            renderer.UnsubscribeFromProxy(proxy);
-                            if (registerAsSystemProxy) {
-                                try {
-                                    await systemProxyManager.UnRegister();
-                                }
-                                catch (Exception ex) {
-                                    invocationContext.Console.Error.WriteLine(
-                                        $"Failed to unregister as system proxy : {ex.Message}");
-                                }
+                    await using var stopConditions = new SessionStopConditions(proxy, linkedTokenSource,
+                        timeout == null ? null : TimeSpan.FromSeconds(timeout.Value),
+                        idleTimeout == null ? null : TimeSpan.FromSeconds(idleTimeout.Value),
+                        readyFileInfo == null ? null : SessionStopConditions.GetStopFilePath(readyFileInfo.FullName));
 
-                                invocationContext.Console.Out.WriteLine("Unregistered as system proxy");
+                    using var liveExchangeWriter = ndJson
+                        ? new LiveExchangeWriter(proxy, console,
+                            archivingPolicy.Type == ArchivingPolicyType.Directory ? archivingPolicy.Directory : null)
+                        : null;
+
+                    await using var ruleFileWatcher = watchRules
+                        ? new RuleFileWatcher(proxy, ruleFile!, ruleContent!, status, console.Error)
+                        : null;
+
+                    try {
+                        if (sessionOptions.Body != null) {
+                            var session = new CaptureSession(proxy, endPoints, proxyStartUpSetting,
+                                _instanceIdentifier, status, console.Error, () => stopConditions.StopReason);
+
+                            await sessionOptions.Body(session, cancellationToken);
+                        }
+                        else if (prettyOutput) {
+                            await using var renderer = new PrettyOutputRenderer(
+                                proxyStartUpSetting, prettyMaxRows, cancellationToken);
+
+                            renderer.SubscribeToProxy(proxy);
+
+                            try {
+                                await renderer.RunAsync();
+                            }
+                            finally {
+                                renderer.UnsubscribeFromProxy(proxy);
                             }
                         }
-                    }
-                    else
-                    {
-                        invocationContext.Console.Out.WriteLine("Ready to process connections, Ctrl+C to exit.");
+                        else {
+                            status.WriteLine("Ready to process connections, Ctrl+C to exit.");
 
-                        try
-                        {
                             await Task.Delay(-1, cancellationToken);
                         }
-                        catch (OperationCanceledException) {
+                    }
+                    catch (OperationCanceledException) {
+                    }
+                    finally {
+                        if (stopConditions.StopReason != null) {
+                            status.WriteLine($"Stopping, {stopConditions.StopReason}");
                         }
-                        finally {
-                            if (registerAsSystemProxy) {
-                                try {
-                                    await systemProxyManager.UnRegister();
-                                }
-                                catch (Exception ex) {
-                                    invocationContext.Console.Error.WriteLine(
-                                        $"Failed to unregister as system proxy : {ex.Message}");
-                                }
 
-                                invocationContext.Console.Out.WriteLine("Unregistered as system proxy");
+                        if (registerAsSystemProxy) {
+                            try {
+                                await systemProxyManager.UnRegister();
                             }
+                            catch (Exception ex) {
+                                console.Error.WriteLine($"Failed to unregister as system proxy : {ex.Message}");
+                            }
+
+                            status.WriteLine("Unregistered as system proxy");
+                        }
+                    }
+                } // scope dispose: subprocess exits, pcapng FileStreams closed + flushed
+
+                status.WriteLine("Proxy ended, gracefully");
+
+                if (outFileInfo != null) {
+                    status.WriteLine($"Packing output to {outFileInfo.Name} ...");
+
+                    outFileInfo.Directory?.Create();
+
+                    await PackDirectoryToFile(
+                        new DirectoryInfo(proxyStartUpSetting.ArchivingPolicy.Directory!),
+                        outFileInfo.FullName);
+
+                    status.WriteLine("Packing output done.");
+
+                    if (implicitDumpDirectory) {
+                        // Nobody was told about this directory, the archive is the only output
+                        try {
+                            TempDumpDirectory.Delete(true);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
                         }
                     }
                 }
             }
-
-            } // scope dispose: subprocess exits, pcapng FileStreams closed + flushed
-
-            invocationContext.Console.Out.WriteLine("Proxy ended, gracefully");
-
-            if (outFileInfo != null) {
-                invocationContext.Console.WriteLine($"Packing output to {outFileInfo.Name} ...");
-
-                outFileInfo.Directory?.Create();
-
-                await PackDirectoryToFile(
-                    new DirectoryInfo(proxyStartUpSetting.ArchivingPolicy.Directory!),
-                    outFileInfo.FullName);
-
-                invocationContext.Console.WriteLine("Packing output done.");
+            finally {
+                readyFile?.Dispose();
             }
         }
 
@@ -447,13 +519,20 @@ namespace Fluxzy.Cli.Commands
             });
         }
 
-        private static bool ValidateSetting(InvocationContext invocationContext, FluxzySetting proxyStartUpSetting)
+        private static bool ValidateSetting(
+            IStandardStreamWriter diagnostic, IConsole console, FluxzySetting proxyStartUpSetting)
         {
             var validationResults = AggregateFluxzySettingAnalyzer.Instance.Validate(proxyStartUpSetting).ToList();
 
             if (validationResults.Any()) {
                 foreach (var validationResult in validationResults) {
-                    invocationContext.Console.WriteValidationResult(validationResult);
+                    if (ReferenceEquals(diagnostic, console.Out)) {
+                        console.WriteValidationResult(validationResult);
+                    }
+                    else {
+                        diagnostic.WriteLine(
+                            $"[{validationResult.Level} {validationResult.SenderName}] {validationResult.Message}");
+                    }
                 }
 
                 if (validationResults.Any(v => v.Level == ValidationRuleLevel.Fatal)) {

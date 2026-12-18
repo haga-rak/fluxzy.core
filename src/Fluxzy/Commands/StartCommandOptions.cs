@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -12,13 +13,15 @@ namespace Fluxzy.Cli.Commands
 {
     public static class StartCommandOptions
     {
-        public static Option CreateListenInterfaceOption()
+        public static Option CreateListenInterfaceOption(int defaultPort = 44344)
         {
             var listenInterfaceOption = new Option<List<IPEndPoint>>(
                 "--listen-interface",
                 description:
                 "Set up the binding addresses. " +
-                "Default value is \"127.0.0.1:44344\" which will listen to localhost on port 44344. " +
+                (defaultPort == 0
+                    ? "Default value is \"127.0.0.1:0\" which will listen to localhost on a port assigned by the OS. "
+                    : $"Default value is \"127.0.0.1:{defaultPort}\" which will listen to localhost on port {defaultPort}. ") +
                 "0.0.0.0 to listen on all interface with the default port. Use port 0 to let OS assign a random available port." +
                 " Accepts multiple values.",
                 isDefault: true,
@@ -40,7 +43,7 @@ namespace Fluxzy.Cli.Commands
             );
 
             listenInterfaceOption.AddAlias("-l");
-            listenInterfaceOption.SetDefaultValue(new List<IPEndPoint> { new(IPAddress.Loopback, 44344) });
+            listenInterfaceOption.SetDefaultValue(new List<IPEndPoint> { new(IPAddress.Loopback, defaultPort) });
             listenInterfaceOption.Arity = ArgumentArity.OneOrMore;
 
             return listenInterfaceOption;
@@ -58,6 +61,90 @@ namespace Fluxzy.Cli.Commands
             option.SetDefaultValue(null);
 
             return option;
+        }
+
+        public static Option CreateReadyFileOption()
+        {
+            var option = new Option<FileInfo?>(
+                "--ready-file",
+                description: "Write a JSON file once the proxy accepts connections, holding the process id, " +
+                             "the listen endpoints, the output paths and the paths of the root CA exported as PEM " +
+                             "(alone, and appended to the system root certificates). " +
+                             "The file is removed when the session is over. " +
+                             "`fluxzy stop <ready-file>` ends the session from another process",
+                parseArgument: result => new FileInfo(result.Tokens.First().Value));
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
+        public static Option CreateWatchRulesOption()
+        {
+            var option = new Option<bool>(
+                "--watch-rules",
+                "Apply the rule file again each time it changes, without restarting. " +
+                "A file that is not valid leaves the current rules in place");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
+        public static Option CreateNdJsonOption()
+        {
+            var option = new Option<bool>(
+                "--ndjson",
+                "Print one JSON object per completed exchange on stdout (newline delimited), with the schema " +
+                "of `dissect --ndjson`. Status messages go to stderr. Body lengths are present only when the " +
+                "session is archived (-d or -o)");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
+        public static Option CreateTimeoutOption()
+        {
+            var option = new Option<int?>(
+                "--timeout",
+                description: "End the session after this many seconds",
+                parseArgument: result => ParsePositiveSeconds(result));
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
+        public static Option CreateIdleTimeoutOption()
+        {
+            var option = new Option<int?>(
+                "--idle-timeout",
+                description: "End the session when no exchange is in progress and none happened for " +
+                             "this many seconds",
+                parseArgument: result => ParsePositiveSeconds(result));
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
+        private static int? ParsePositiveSeconds(ArgumentResult result)
+        {
+            var rawValue = result.Tokens.First().Value;
+
+            if (!int.TryParse(rawValue, out var seconds) || seconds <= 0) {
+                result.ErrorMessage = $"Invalid duration `{rawValue}`, a positive number of seconds is expected";
+
+                return null;
+            }
+
+            return seconds;
         }
 
         public static Option CreateDumpToFolderOption()

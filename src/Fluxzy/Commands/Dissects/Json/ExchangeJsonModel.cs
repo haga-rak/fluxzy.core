@@ -35,9 +35,12 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
 
         public string? ContentType { get; init; }
 
-        public long RequestBodyLength { get; init; }
+        /// <summary>
+        /// Null when the bodies are not stored (live output of a session without archive)
+        /// </summary>
+        public long? RequestBodyLength { get; init; }
 
-        public long ResponseBodyLength { get; init; }
+        public long? ResponseBodyLength { get; init; }
 
         public long TotalSent { get; init; }
 
@@ -78,7 +81,7 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
         public List<HeaderJsonModel>? ResponseHeaders { get; init; }
 
         public static ExchangeJsonModel Create(ExchangeInfo exchange, ConnectionInfo? connection,
-            IArchiveReader reader, bool withHeaders = false)
+            IArchiveReader? reader, bool withHeaders = false)
         {
             var metrics = exchange.Metrics;
             var start = metrics.ReceivedFromProxy;
@@ -95,14 +98,14 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
                 HttpVersion = exchange.HttpVersion,
                 Status = exchange.StatusCode,
                 ContentType = exchange.ContentType,
-                RequestBodyLength = Math.Max(0, reader.GetRequestBodyLength(exchange.Id)),
-                ResponseBodyLength = Math.Max(0, reader.GetResponseBodyLength(exchange.Id)),
+                RequestBodyLength = reader == null ? null : Math.Max(0, reader.GetRequestBodyLength(exchange.Id)),
+                ResponseBodyLength = reader == null ? null : Math.Max(0, reader.GetResponseBodyLength(exchange.Id)),
                 TotalSent = metrics.TotalSent,
                 TotalReceived = metrics.TotalReceived,
                 Secure = exchange.Secure,
                 Pending = exchange.Pending,
                 IsWebSocket = exchange.IsWebSocket,
-                HasPcap = connection != null && reader.HasCapture(connection.Id),
+                HasPcap = connection != null && reader != null && reader.HasCapture(connection.Id),
                 StartTime = ExchangeTimings.Instant(start),
                 TtfbMs = ExchangeTimings.TtfbMs(exchange),
                 DurationMs = ExchangeTimings.DurationMs(exchange),

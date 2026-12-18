@@ -129,6 +129,8 @@ Usage:
 
 Commands:
   start                                   Start a capturing session
+  run <command>                           Run a command through a capturing session
+  stop <ready-file>                       End a session started with --ready-file
   cert, certificate                       Manage root certificates
   pack <input-directory> <output-file>    Export to a specific archive format
   dis, dissect <input-file-or-directory>  Read a previously captured archive
