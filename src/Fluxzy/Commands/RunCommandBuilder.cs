@@ -71,17 +71,16 @@ namespace Fluxzy.Cli.Commands
         public Command Build(CancellationToken cancellationToken)
         {
             var command = new Command("run",
-                "Run a command through a capturing session. The proxy listens on a free local port, the command " +
-                "gets the proxy and CA environment variables (HTTP_PROXY, HTTPS_PROXY, SSL_CERT_FILE, " +
-                "NODE_EXTRA_CA_CERTS, ...) and the session ends when the command exits. " +
-                "The exit code is the one of the command, or 124 when a timeout ends it, 125 when fluxzy " +
-                "fails, 126 when the command cannot be started and 127 when it is not found. " +
+                "Run a command through a capturing session that ends when the command exits. " +
                 "Example: fluxzy run -o capture.fxzy -- curl https://www.example.com");
 
             var commandArgument = new Argument<string[]>(
                 "command",
-                "The command to run followed by its arguments. Put it after -- to keep its options " +
-                "apart from the ones of fluxzy") {
+                "The command to run followed by its arguments, after -- to keep its options apart from the " +
+                "ones of fluxzy. The proxy listens on a free local port and the command gets the proxy and CA " +
+                "environment variables (HTTP_PROXY, HTTPS_PROXY, SSL_CERT_FILE, NODE_EXTRA_CA_CERTS, ...). " +
+                "The exit code is the one of the command, or 124 when a timeout ends it, 125 when fluxzy " +
+                "fails, 126 when the command cannot be started and 127 when it is not found") {
                 Arity = ArgumentArity.OneOrMore
             };
 
