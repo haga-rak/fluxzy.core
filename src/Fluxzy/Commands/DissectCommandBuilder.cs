@@ -293,23 +293,10 @@ namespace Fluxzy.Cli.Commands
                       var inputFileOrDirectory = t.Tokens.First().Value;
 
                       try {
-                          if (Directory.Exists(inputFileOrDirectory)) {
-                              return new DirectoryArchiveReader(inputFileOrDirectory);
-                          }
-
-                          if (File.Exists(inputFileOrDirectory)) {
-                              var importedArchive = ImportedArchive.TryImport(inputFileOrDirectory);
-
-                              if (importedArchive == null) {
-                                  return new FluxzyArchiveReader(inputFileOrDirectory);
-                              }
-
-                              _importedArchives.Add(importedArchive);
-
-                              return new DirectoryArchiveReader(importedArchive.Directory);
-                          }
-
-                          t.ErrorMessage = $"Input file or directory \"{inputFileOrDirectory}\" does not exists";
+                          return ImportedArchive.OpenReader(inputFileOrDirectory, _importedArchives);
+                      }
+                      catch (FileNotFoundException ex) {
+                          t.ErrorMessage = ex.Message;
                       }
                       catch (Exception ex) {
                           t.ErrorMessage = $"Cannot read {inputFileOrDirectory} : {ex.Message}";

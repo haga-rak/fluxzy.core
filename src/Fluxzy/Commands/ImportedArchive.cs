@@ -1,6 +1,7 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Fluxzy.Readers;
 
@@ -37,6 +38,32 @@ namespace Fluxzy.Cli.Commands
         public static ImportedArchive? TryUnpack(string fileName)
         {
             return Create(fileName, true);
+        }
+
+        /// <summary>
+        /// A reader for a dump directory or any archive file. A converted file is added to
+        /// <paramref name="importedArchives" />, to be disposed after the reader.
+        /// </summary>
+        /// <exception cref="FileNotFoundException">Neither a file nor a directory</exception>
+        public static IArchiveReader OpenReader(string fileOrDirectory, ICollection<ImportedArchive> importedArchives)
+        {
+            if (global::System.IO.Directory.Exists(fileOrDirectory)) {
+                return new DirectoryArchiveReader(fileOrDirectory);
+            }
+
+            if (!File.Exists(fileOrDirectory)) {
+                throw new FileNotFoundException($"Input file or directory \"{fileOrDirectory}\" does not exists");
+            }
+
+            var importedArchive = TryImport(fileOrDirectory);
+
+            if (importedArchive == null) {
+                return new FluxzyArchiveReader(fileOrDirectory);
+            }
+
+            importedArchives.Add(importedArchive);
+
+            return new DirectoryArchiveReader(importedArchive.Directory);
         }
 
         private static ImportedArchive? Create(string fileName, bool includeFluxzyArchive)

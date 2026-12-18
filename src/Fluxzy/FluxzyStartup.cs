@@ -53,6 +53,7 @@ namespace Fluxzy.Cli
             rootCommand.Add(certificateCommandBuilder.Build(currentEnvironmentProvider));
             rootCommand.Add(packCommandBuilder.Build());
             rootCommand.Add(dissectCommandBuilder.Build());
+            rootCommand.Add(new Fluxzy.Cli.Commands.Diffs.DiffCommandBuilder().Build());
 
             var final = new CommandLineBuilder(rootCommand)
                         .UseVersionOption("-v", "--version")
