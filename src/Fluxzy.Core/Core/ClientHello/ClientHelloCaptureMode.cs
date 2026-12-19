@@ -34,6 +34,11 @@ namespace Fluxzy.Core.ClientHello
     ///     <see cref="ExchangeContext.ClientHello" />. The ClientHello is only collected while at
     ///     least one active rule holds such a filter or action.
     /// </summary>
+    /// <remarks>
+    ///     A filter cannot know when its rule runs. What it declares is a minimum: the rule
+    ///     set raises it to <see cref="ClientHelloCaptureMode.BeforeAuthorityRules" /> when the
+    ///     action of the rule runs on <see cref="Rules.FilterScope.OnAuthorityReceived" />.
+    /// </remarks>
     internal interface IClientHelloConsumer
     {
         ClientHelloCaptureMode ClientHelloCapture { get; }

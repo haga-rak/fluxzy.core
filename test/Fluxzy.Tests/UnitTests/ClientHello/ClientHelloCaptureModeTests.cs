@@ -48,6 +48,82 @@ namespace Fluxzy.Tests.UnitTests.ClientHello
             Assert.Equal(None, new PartitionedRules(new[] { Plain(), Plain() }).ClientHelloCapture);
         }
 
+        // ----- Filters that read the fingerprint: the need follows the action of the rule -----
+
+        public static TheoryData<string> FingerprintFilters => new() { "fingerprint", "name" };
+
+        private static Filter FingerprintFilter(string kind)
+        {
+            return kind == "fingerprint"
+                ? new TlsClientFingerprintFilter("t13d1516h2_8daaf6152771_02713d6af862")
+                : new TlsClientNameFilter("Chrome");
+        }
+
+        [Theory]
+        [MemberData(nameof(FingerprintFilters))]
+        public void Fingerprint_Filter_With_An_Action_On_The_Request_Needs_The_Handshake_Only(string kind)
+        {
+            var rules = new[] { Plain(), new Rule(new AddRequestHeaderAction("x-test", "1"), FingerprintFilter(kind)) };
+
+            Assert.Equal(InHandshake, new PartitionedRules(rules).ClientHelloCapture);
+        }
+
+        [Theory]
+        [MemberData(nameof(FingerprintFilters))]
+        public void Fingerprint_Filter_With_An_Action_On_The_Response_Needs_The_Handshake_Only(string kind)
+        {
+            var rules = new[] { new Rule(new AddResponseHeaderAction("x-test", "1"), FingerprintFilter(kind)) };
+
+            Assert.Equal(InHandshake, new PartitionedRules(rules).ClientHelloCapture);
+        }
+
+        [Theory]
+        [MemberData(nameof(FingerprintFilters))]
+        public void Fingerprint_Filter_With_An_Action_On_The_Authority_Needs_It_Before(string kind)
+        {
+            // Whether the tunnel is decrypted is decided before any handshake.
+            var rules = new[] { Plain(), new Rule(new SkipSslTunnelingAction(), FingerprintFilter(kind)) };
+
+            Assert.Equal(BeforeAuthorityRules, new PartitionedRules(rules).ClientHelloCapture);
+        }
+
+        [Theory]
+        [MemberData(nameof(FingerprintFilters))]
+        public void Fingerprint_Filter_With_An_Action_That_Runs_At_Every_Scope_Needs_It_Before(string kind)
+        {
+            var rules = new[] { new Rule(new BreakPointAction(), FingerprintFilter(kind)) };
+
+            Assert.Equal(BeforeAuthorityRules, new PartitionedRules(rules).ClientHelloCapture);
+        }
+
+        [Theory]
+        [MemberData(nameof(FingerprintFilters))]
+        public void Fingerprint_Filter_Inside_A_Collection_Follows_The_Action_Too(string kind)
+        {
+            Filter Collection()
+            {
+                return new FilterCollection(new HostFilter("example.org"), FingerprintFilter(kind));
+            }
+
+            var onRequest = new[] { new Rule(new AddRequestHeaderAction("x-test", "1"), Collection()) };
+            var onAuthority = new[] { new Rule(new SkipSslTunnelingAction(), Collection()) };
+
+            Assert.Equal(InHandshake, new PartitionedRules(onRequest).ClientHelloCapture);
+            Assert.Equal(BeforeAuthorityRules, new PartitionedRules(onAuthority).ClientHelloCapture);
+        }
+
+        [Fact]
+        public void An_Action_On_The_Authority_Without_Fingerprint_Filter_Needs_Nothing()
+        {
+            var rules = new[] {
+                new Rule(new SkipSslTunnelingAction(), new HostFilter("example.org")),
+                new Rule(new AddRequestHeaderAction("x-test", "1"), new TlsClientNameFilter("Chrome"))
+            };
+
+            // The fingerprint filter is on another rule, that runs on the request.
+            Assert.Equal(InHandshake, new PartitionedRules(rules).ClientHelloCapture);
+        }
+
         // The enum is internal: the theories take its value as an integer.
 
         [Theory]
