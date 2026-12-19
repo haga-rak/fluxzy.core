@@ -36,24 +36,25 @@ namespace Fluxzy.Tests.Cases
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertHostnameMismatch);
         }
 
-        // Trust-chain validation is OS-stack only: BouncyCastle's FluxzyTlsAuthentication
-        // currently validates dates and hostname but does not verify the issuance chain,
-        // so untrusted-root / self-signed scenarios go through unblocked under BC.
-        [Fact]
-        public async Task Validate_Untrusted_Root_Os()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Validate_Untrusted_Root(bool useBouncyCastle)
         {
             await using var server = BadCertificateTlsServer.Start(BadCertificateKind.UntrustedIssuer);
-            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle: false);
+            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle);
 
             Assert.Equal(528, (int) response.StatusCode);
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertUntrusted);
         }
 
-        [Fact]
-        public async Task Validate_Self_Signed_Os()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Validate_Self_Signed(bool useBouncyCastle)
         {
             await using var server = BadCertificateTlsServer.Start(BadCertificateKind.SelfSigned);
-            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle: false);
+            var response = await Run($"https://127.0.0.1:{server.Port}/", useBouncyCastle);
 
             Assert.Equal(528, (int) response.StatusCode);
             AssertNetworkErrorCode(response, NetworkErrorCodes.TlsCertUntrusted);
