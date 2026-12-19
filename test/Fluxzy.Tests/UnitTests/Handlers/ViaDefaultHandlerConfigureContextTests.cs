@@ -18,7 +18,7 @@ namespace Fluxzy.Tests.UnitTests.Handlers
     {
         /// <summary>
         /// Configure a custom TLS FingerPrint with the FluxzyDefaultHandler which is a HttpMessageHandler.
-        /// SSL Engine must be set to BouncyCastle for TLS fingerprint customization.
+        /// A connection with a TLS fingerprint goes through BouncyCastle whatever the SSL engine of the handler.
         /// </summary>
         /// <returns></returns>
         /// <exception cref="InvalidOperationException"></exception>

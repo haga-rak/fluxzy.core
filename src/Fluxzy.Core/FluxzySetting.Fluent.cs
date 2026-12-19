@@ -519,7 +519,7 @@ namespace Fluxzy
         }
 
         /// <summary>
-        ///     Use the managed BouncyCastle engine
+        ///     Use the managed BouncyCastle engine for every upstream connection
         /// </summary>
         /// <returns></returns>
         public FluxzySetting UseBouncyCastleSslEngine()
@@ -530,7 +530,9 @@ namespace Fluxzy
         }
 
         /// <summary>
-        ///     Use the default SSL Engine provided by the operating system
+        ///     Use the default SSL Engine provided by the operating system. A connection that
+        ///     a rule gives a TLS fingerprint to still goes through the BouncyCastle engine,
+        ///     the only one that can shape its ClientHello.
         /// </summary>
         /// <returns></returns>
         public FluxzySetting UseOsSslEngine()
