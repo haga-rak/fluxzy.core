@@ -13,8 +13,6 @@ using Fluxzy.Certificates;
 using Fluxzy.Clients;
 using Fluxzy.Clients.Dns;
 using Fluxzy.Clients.Ssl;
-using Fluxzy.Clients.Ssl.BouncyCastle;
-using Fluxzy.Clients.Ssl.SChannel;
 using Fluxzy.Core;
 using Fluxzy.Core.ClientHello;
 using Fluxzy.Logging;
@@ -150,9 +148,7 @@ namespace Fluxzy
                 tcpConnectionProvider1 = ITcpConnectionProvider.Default;
             }
 
-            var sslConnectionBuilder = startupSetting.UseBouncyCastle
-                ? (ISslConnectionBuilder) new BouncyCastleConnectionBuilder()
-                : new SChannelConnectionBuilder();
+            var sslConnectionBuilder = AutomaticSslConnectionBuilder.Create(startupSetting.UseBouncyCastle);
 
             var dnsSolver1 = dnsSolver ?? new DefaultDnsResolver();
 

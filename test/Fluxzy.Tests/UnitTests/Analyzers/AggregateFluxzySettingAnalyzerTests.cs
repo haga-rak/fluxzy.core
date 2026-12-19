@@ -104,8 +104,8 @@ namespace Fluxzy.Tests.UnitTests.Analyzers
                                   .Where(r => r.Level == ValidationRuleLevel.Warning)
                                   .ToList();
 
-            Assert.Single(results);
-            Assert.Equal(ValidationRuleLevel.Warning, results[0].Level);
+            // No engine to enable: the connection that carries the fingerprint picks its own.
+            Assert.Empty(results);
         }
 
 
