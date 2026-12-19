@@ -197,7 +197,9 @@ namespace Fluxzy
         public bool OutOfProcCapture { get; internal set; } = true;
 
         /// <summary>
-        ///     Using bouncy castle for ssl streams instead of OsDefault (SChannel or OpenSSL)
+        ///     Using bouncy castle for every ssl stream instead of OsDefault (SChannel or OpenSSL).
+        ///     When false, bouncy castle is still used for the connections that a rule gives a
+        ///     TLS fingerprint to.
         /// </summary>
         [JsonInclude]
         public bool UseBouncyCastle { get; internal set; }

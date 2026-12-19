@@ -111,21 +111,5 @@ namespace Fluxzy.Rules.Actions
                 new ImpersonateAction("Chrome_Windows_131")
             );
         }
-
-        public override IEnumerable<ValidationResult> Validate(FluxzySetting setting, Filter filter)
-        {
-            if (setting.UseBouncyCastle) {
-                yield break;
-            }
-
-            yield return new ValidationResult(
-                ValidationRuleLevel.Warning,
-                "Impersonate action requires BouncyCastle to be enabled.",
-                FriendlyName);
-
-            foreach (var result in base.Validate(setting, filter)) {
-                yield return result;
-            }
-        }
     }
 }

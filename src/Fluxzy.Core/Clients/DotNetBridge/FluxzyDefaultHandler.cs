@@ -8,8 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Clients.Dns;
 using Fluxzy.Clients.Ssl;
-using Fluxzy.Clients.Ssl.BouncyCastle;
-using Fluxzy.Clients.Ssl.SChannel;
 using Fluxzy.Core;
 using Fluxzy.Misc.ResizableBuffers;
 using Fluxzy.Writers;
@@ -38,9 +36,7 @@ namespace Fluxzy.Clients.DotNetBridge
         {
             _disposables = disposables;
 
-            var provider = sslProvider == SslProvider.BouncyCastle
-                ? (ISslConnectionBuilder) new BouncyCastleConnectionBuilder()
-                : new SChannelConnectionBuilder();
+            var provider = AutomaticSslConnectionBuilder.Create(sslProvider == SslProvider.BouncyCastle);
             
             _poolBuilder = new PoolBuilder(
                 new RemoteConnectionBuilder(ITimingProvider.Default, provider),
