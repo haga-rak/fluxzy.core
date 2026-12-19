@@ -13,6 +13,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using SystemX509 = System.Security.Cryptography.X509Certificates;
+using SystemX509Certificate = System.Security.Cryptography.X509Certificates.X509Certificate2;
+using SystemX509Chain = System.Security.Cryptography.X509Certificates.X509Chain;
 
 namespace Fluxzy.Clients.Ssl.BouncyCastle
 {
@@ -69,6 +72,64 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
             {
                 throw new TlsFatalAlert(AlertDescription.bad_certificate);
             }
+
+            // 5. Verify the issuance chain against the platform trust store
+            VerifyChain(certChain);
+        }
+
+        private static void VerifyChain(Certificate certChain)
+        {
+            var certificates = new List<SystemX509Certificate>(certChain.Length);
+
+            try {
+                for (var i = 0; i < certChain.Length; i++) {
+                    certificates.Add(new SystemX509Certificate(certChain.GetCertificateAt(i).GetEncoded()));
+                }
+
+                using var chain = new SystemX509Chain();
+
+                chain.ChainPolicy.RevocationMode = SystemX509.X509RevocationMode.NoCheck;
+
+                for (var i = 1; i < certificates.Count; i++) {
+                    chain.ChainPolicy.ExtraStore.Add(certificates[i]);
+                }
+
+                if (chain.Build(certificates[0]))
+                    return;
+
+                var chainStatus = SystemX509.X509ChainStatusFlags.NoError;
+
+                foreach (var status in chain.ChainStatus) {
+                    chainStatus |= status.Status;
+                }
+
+                throw new TlsFatalAlert(MapChainStatus(chainStatus));
+            }
+            finally {
+                foreach (var certificate in certificates) {
+                    certificate.Dispose();
+                }
+            }
+        }
+
+        internal static short MapChainStatus(SystemX509.X509ChainStatusFlags chainStatus)
+        {
+            const SystemX509.X509ChainStatusFlags notTimeValid =
+                SystemX509.X509ChainStatusFlags.NotTimeValid
+                | SystemX509.X509ChainStatusFlags.CtlNotTimeValid;
+
+            const SystemX509.X509ChainStatusFlags untrusted =
+                SystemX509.X509ChainStatusFlags.UntrustedRoot
+                | SystemX509.X509ChainStatusFlags.PartialChain
+                | SystemX509.X509ChainStatusFlags.NoIssuanceChainPolicy;
+
+            if ((chainStatus & notTimeValid) != 0)
+                return AlertDescription.certificate_expired;
+
+            if ((chainStatus & untrusted) != 0)
+                return AlertDescription.unknown_ca;
+
+            return AlertDescription.certificate_unknown;
         }
 
         private bool VerifyHostname(X509Certificate cert, string hostname)
