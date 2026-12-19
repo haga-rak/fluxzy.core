@@ -9,6 +9,7 @@ using System.Net;
 using System.Security.Authentication;
 using System.Text.Json.Serialization;
 using Fluxzy.Certificates;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Actions.HighLevelActions;
@@ -22,6 +23,8 @@ namespace Fluxzy
     /// </summary>
     public partial class FluxzySetting
     {
+        private volatile TlsClientDatabase _tlsClientDatabase = TlsClientDatabase.BuiltIn;
+
         [JsonConstructor]
         public FluxzySetting()
         {
@@ -341,6 +344,18 @@ namespace Fluxzy
         /// </summary>
         [JsonInclude]
         public int MaxPinnedConnectionsPerDownstream { get; internal set; } = 64;
+
+        /// <summary>
+        ///     The database that names the clients behind a TLS fingerprint, read by
+        ///     <see cref="Rules.Filters.TlsClientNameFilter" />. It can be changed while the proxy
+        ///     runs: the next evaluation of the filter uses the new one.
+        /// </summary>
+        [JsonIgnore]
+        public TlsClientDatabase TlsClientDatabase
+        {
+            get => _tlsClientDatabase;
+            internal set => _tlsClientDatabase = value;
+        }
 
         internal IEnumerable<Rule> FixedRules()
         {
