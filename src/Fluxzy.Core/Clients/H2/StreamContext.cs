@@ -1,5 +1,6 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
+using System;
 using Fluxzy.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,7 +22,10 @@ namespace Fluxzy.Clients.H2
             Authority = authority;
             Setting = setting;
             Fingerprint = setting.ResolveFingerprint();
-            MaxHeaderListSize = Fingerprint.MaxHeaderListSize ?? setting.Local.MaxHeaderListSize;
+
+            // What is announced is advisory for the remote. A fingerprint that announces less
+            // than what fluxzy accepts does not make fluxzy refuse a response it would take.
+            MaxHeaderListSize = Math.Max(Fingerprint.MaxHeaderListSize ?? 0, setting.Local.MaxHeaderListSize);
             HeaderEncoder = headerEncoder;
             UpStreamChannel = upStreamChannel;
             OverallWindowSizeHolder = overallWindowSizeHolder;

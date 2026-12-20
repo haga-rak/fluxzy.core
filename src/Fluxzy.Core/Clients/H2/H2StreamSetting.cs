@@ -21,7 +21,9 @@ namespace Fluxzy.Clients.H2
 
         public int OverallWindowSize { get; set; } = 65535;
 
-        public int MaxFrameSizeAllowed { get; set; } = 128 * 1024;
+        internal const int DefaultMaxFrameSizeAllowed = 128 * 1024;
+
+        public int MaxFrameSizeAllowed { get; set; } = DefaultMaxFrameSizeAllowed;
 
         public int MaxHeaderSize { get; set; } = 16384;
 

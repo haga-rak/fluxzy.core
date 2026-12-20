@@ -300,6 +300,31 @@ namespace Fluxzy.Tests.UnitTests.H2Client
             Assert.Equal(half + 1, pool.ShouldWindowUpdate(1));
         }
 
+        /// <summary>
+        ///     What is announced is advisory for the remote. A fingerprint that announces less
+        ///     than fluxzy accepts does not make fluxzy refuse a response it would take.
+        /// </summary>
+        [Theory]
+        [InlineData("1:65536|0|0|m,a,s,p", 262144)]
+        [InlineData("6:100|0|0|m,a,s,p", 262144)]
+        [InlineData("6:262144|0|0|m,a,s,p", 262144)]
+        [InlineData("6:10485760|0|0|m,a,s,p", 10485760)]
+        public void The_Size_Of_Response_Headers_Fluxzy_Accepts_Is_Never_Lowered_By_A_Fingerprint(
+            string fingerprint, int expected)
+        {
+            var setting = new H2StreamSetting {
+                Fingerprint = H2Fingerprint.Parse(fingerprint)
+            };
+
+            var context = new StreamContext(
+                1, Authority, setting,
+                new HeaderEncoder(NewEncoder(), NewDecoder(), setting, setting.Fingerprint),
+                (ref WriteTask _) => { },
+                new WindowSizeHolder(setting.OverallWindowSize, 0));
+
+            Assert.Equal(expected, context.MaxHeaderListSize);
+        }
+
         private static StreamPool NewStreamPool(H2Fingerprint fingerprint)
         {
             var setting = new H2StreamSetting {

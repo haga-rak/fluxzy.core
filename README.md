@@ -154,16 +154,21 @@ Options:
   -b, --bouncy-castle                                  Use Bouncy Castle as SSL/TLS provider for every connection to a remote.
                                                        Without it, only the connections that present a TLS fingerprint
                                                        (impersonation, mirror) go through Bouncy Castle [default: False]
-  --mirror-fingerprint                                 Present the TLS fingerprint of each client to the remote: the
-                                                       connection to the remote is opened with the ClientHello the client sent
-                                                       to fluxzy, so the remote sees the JA3 and JA4 of the client. Same as
+  --mirror-fingerprint                                 Present the TLS and HTTP/2 fingerprints of each client to the remote:
+                                                       the connection to the remote is opened with the ClientHello the client
+                                                       sent to fluxzy, so the remote sees the JA3 and JA4 of the client, and
+                                                       its HTTP/2 connection opens as the one of the client did. HTTP/2 is then
+                                                       offered to clients without --serve-h2. Same as
                                                        `MirrorClientFingerprintAction` on every exchange, placed before the
                                                        rules of the rule file [default: False]
   --mirror-policy <best-effort|exact>                  What a mirrored fingerprint does with what the client offers and fluxzy
                                                        cannot negotiate. best-effort leaves it out: a handshake never fails
                                                        because of the mirror, but the JA4 seen by the remote may differ. exact
                                                        offers it as the client did: the exchange is answered with a 528 when
-                                                       the handshake fails because of it [default: BestEffort]
+                                                       the handshake fails because of it. The same for HTTP/2, where fluxzy
+                                                       cannot honour server push and frames above 128 KB: best-effort announces
+                                                       push as disabled and a lower frame size, exact announces what the client
+                                                       did [default: BestEffort]
   --collect-fingerprint                                Read the TLS fingerprint of every client, so that each captured
                                                        exchange holds the JA4 of its client (`clientJa4`). Without it, the
                                                        fingerprint is read only when a rule uses it [default: False]
@@ -254,7 +259,7 @@ when it changes, and `--ndjson` prints each exchange as a JSON line while the se
 </details>
 
 <details>
-    <summary>TLS fingerprint of the client</summary>
+    <summary>TLS and HTTP/2 fingerprint of the client</summary>
 
 A server that looks at JA3 or JA4 sees fluxzy, not the client behind it. `--mirror-fingerprint` opens the
 connection to the remote with the ClientHello the client sent, and `--collect-fingerprint` keeps the JA4 of
@@ -268,6 +273,13 @@ fluxzy dissect capture.fxzy -f "{client-ja4} {url}"
 What the client offers and fluxzy cannot negotiate is left out by default, so a handshake never fails because
 of the mirror. `--mirror-policy exact` offers it as the client did, and answers with a 528 when the handshake
 fails because of it.
+
+The same option mirrors HTTP/2. When the client and the remote both speak it, the connection to the remote
+opens as the one of the client did: the same SETTINGS in the same order, the same WINDOW_UPDATE and PRIORITY
+frames, the same first stream, and requests with the pseudo-headers in the order of the client and the
+priority its first request carried. HTTP/2 is then offered to clients without `--serve-h2`. fluxzy cannot
+honour server push and frames above 128 KB: by default push is announced as disabled and the frame size is
+lowered, and `--mirror-policy exact` announces what the client did.
 
 `TlsClientFingerprintFilter` selects exchanges on the JA4 and `TlsClientNameFilter` on the name of a known
 client. `--tls-client-db` adds your own clients to the ones shipped with fluxzy, one `ja4;name;platform;version`

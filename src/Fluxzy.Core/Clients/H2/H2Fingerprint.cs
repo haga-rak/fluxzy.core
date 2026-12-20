@@ -33,6 +33,9 @@ namespace Fluxzy.Clients.H2
         private readonly H2PriorityValue[] _priorities;
         private readonly int _hashCode;
 
+        private H2FingerprintMirror? _bestEffortMirror;
+        private H2FingerprintMirror? _exactMirror;
+
         /// <param name="settings">The content of the SETTINGS frame, in the order sent</param>
         /// <param name="connectionWindowIncrement">
         ///     The increment of the WINDOW_UPDATE sent on the connection after the settings,
@@ -168,6 +171,17 @@ namespace Fluxzy.Clients.H2
         ///     SETTINGS_MAX_HEADER_LIST_SIZE, null when it is not sent.
         /// </summary>
         internal int? MaxHeaderListSize { get; }
+
+        /// <summary>
+        ///     What is announced to a remote in place of this fingerprint, made once per policy.
+        /// </summary>
+        internal H2FingerprintMirror GetMirror(FingerprintMirrorPolicy policy)
+        {
+            // Two threads may each make one: they are the same, and one of them is kept.
+            return policy == FingerprintMirrorPolicy.Exact
+                ? _exactMirror ??= H2FingerprintMirror.Create(this, FingerprintMirrorPolicy.Exact)
+                : _bestEffortMirror ??= H2FingerprintMirror.Create(this, FingerprintMirrorPolicy.BestEffort);
+        }
 
         public bool Equals(H2Fingerprint? other)
         {

@@ -61,7 +61,7 @@ namespace Fluxzy.Tests._Fixtures
 
         private static readonly byte[] Preface = Encoding.ASCII.GetBytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
 
-        private readonly TcpClient _tcpClient;
+        private readonly TcpClient? _tcpClient;
         private readonly IDisposable? _tlsConnection;
         private readonly Stream _stream;
         private readonly string _authority;
@@ -72,7 +72,7 @@ namespace Fluxzy.Tests._Fixtures
         private int _nextStreamIdentifier;
 
         private H2ShapedClient(
-            TcpClient tcpClient, IDisposable? tlsConnection, Stream stream, string host, int port,
+            TcpClient? tcpClient, IDisposable? tlsConnection, Stream stream, string host, int port,
             H2Fingerprint fingerprint)
         {
             _tcpClient = tcpClient;
@@ -152,6 +152,21 @@ namespace Fluxzy.Tests._Fixtures
         }
 
         /// <summary>
+        ///     Sends the first frames on a connection that is already open and has picked
+        ///     HTTP/2. The stream is closed with the client.
+        /// </summary>
+        public static async Task<H2ShapedClient> Over(
+            Stream stream, string host, int port, H2Fingerprint fingerprint, CancellationToken token)
+        {
+            var client = new H2ShapedClient(null, null, stream, host, port, fingerprint);
+
+            await stream.WriteAsync(BuildFirstFlight(fingerprint), token);
+            await stream.FlushAsync(token);
+
+            return client;
+        }
+
+        /// <summary>
         ///     Sends a GET on the next stream and reads its response to the end.
         ///     <paramref name="headers" /> follow the pseudo-headers, in the order and with
         ///     the names given.
@@ -180,7 +195,7 @@ namespace Fluxzy.Tests._Fixtures
             }
 
             _tlsConnection?.Dispose();
-            _tcpClient.Dispose();
+            _tcpClient?.Dispose();
             _decoder.Dispose();
             _timeout.Dispose();
         }
