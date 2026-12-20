@@ -3,7 +3,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
+using Fluxzy.Rules.Filters;
 
 namespace Fluxzy.Core
 {
@@ -29,6 +31,7 @@ namespace Fluxzy.Core
         {
             AllRules = allRules;
             _byScope = BuildPartitions(allRules);
+            ClientHelloCapture = GetClientHelloCapture(allRules, GetRulesForScope(FilterScope.OnAuthorityReceived));
         }
 
         /// <summary>
@@ -37,11 +40,58 @@ namespace Fluxzy.Core
         public IReadOnlyList<Rule> AllRules { get; }
 
         /// <summary>
+        ///     The earliest point at which one of the rules needs the ClientHello of the client,
+        ///     <see cref="ClientHelloCaptureMode.None" /> when none of them does.
+        /// </summary>
+        public ClientHelloCaptureMode ClientHelloCapture { get; }
+
+        /// <summary>
         ///     Returns the rules that should execute for the given scope.
         /// </summary>
         public Rule[] GetRulesForScope(FilterScope scope)
         {
             return _byScope.TryGetValue(scope, out var rules) ? rules : Array.Empty<Rule>();
+        }
+
+        private static ClientHelloCaptureMode GetClientHelloCapture(
+            IReadOnlyList<Rule> allRules, Rule[] rulesOnAuthorityReceived)
+        {
+            var result = ClientHelloCaptureMode.None;
+
+            foreach (var rule in allRules) {
+                result = Max(result, (rule.Action as IClientHelloConsumer)?.ClientHelloCapture);
+
+                var filterCapture = GetClientHelloCapture(rule.Filter);
+
+                // A filter is evaluated when its rule runs. The fingerprint it reads has to be
+                // there by then, so before the handshake for a rule that runs on the authority.
+                if (filterCapture != ClientHelloCaptureMode.None
+                    && Array.IndexOf(rulesOnAuthorityReceived, rule) >= 0) {
+                    filterCapture = ClientHelloCaptureMode.BeforeAuthorityRules;
+                }
+
+                result = Max(result, filterCapture);
+            }
+
+            return result;
+        }
+
+        private static ClientHelloCaptureMode GetClientHelloCapture(Filter? filter)
+        {
+            var result = (filter as IClientHelloConsumer)?.ClientHelloCapture ?? ClientHelloCaptureMode.None;
+
+            if (filter is FilterCollection collection) {
+                foreach (var child in collection.Children) {
+                    result = Max(result, GetClientHelloCapture(child));
+                }
+            }
+
+            return result;
+        }
+
+        private static ClientHelloCaptureMode Max(ClientHelloCaptureMode current, ClientHelloCaptureMode? candidate)
+        {
+            return candidate > current ? candidate.Value : current;
         }
 
         private static Dictionary<FilterScope, Rule[]> BuildPartitions(IReadOnlyList<Rule> allRules)

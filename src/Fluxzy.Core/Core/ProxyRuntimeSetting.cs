@@ -8,6 +8,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Filters;
@@ -153,6 +154,25 @@ namespace Fluxzy.Core
         public int ProxyListenPort { get; set; }
 
         public Guid ProxyInstanceId { get; }
+
+        /// <summary>
+        ///     Whether the ClientHello of the clients is needed, and how early: by the active
+        ///     rules, which are followed when they are updated at runtime, or because the setting
+        ///     asks for the fingerprint of every client.
+        /// </summary>
+        public ClientHelloCaptureMode ClientHelloCapture
+        {
+            get
+            {
+                var mode = _partitionedRules?.ClientHelloCapture ?? ClientHelloCaptureMode.None;
+
+                // The handshake is the cheapest place to read it, and early enough for the archive.
+                if (mode == ClientHelloCaptureMode.None && StartupSetting.CollectTlsClientFingerprint)
+                    return ClientHelloCaptureMode.InHandshake;
+
+                return mode;
+            }
+        }
 
         public ProxyConfiguration?  GetInternalProxyAuthentication()
         {

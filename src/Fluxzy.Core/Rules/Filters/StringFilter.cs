@@ -48,8 +48,14 @@ namespace Fluxzy.Rules.Filters
             ExchangeContext? exchangeContext, IAuthority authority, IExchange? exchange,
             IFilteringContext? filteringContext)
         {
-            var inputList = GetMatchInputs(exchangeContext, authority, exchange);
+            return MatchAny(GetMatchInputs(exchangeContext, authority, exchange), exchangeContext);
+        }
 
+        /// <summary>
+        ///     True when the pattern matches one of <paramref name="inputList" />
+        /// </summary>
+        private protected bool MatchAny(IEnumerable<string> inputList, ExchangeContext? exchangeContext)
+        {
             var comparisonType = CaseSensitive
                 ? StringComparison.InvariantCulture
                 : StringComparison.InvariantCultureIgnoreCase;

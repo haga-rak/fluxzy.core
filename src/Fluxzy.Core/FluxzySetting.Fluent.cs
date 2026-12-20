@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Authentication;
 using Fluxzy.Certificates;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Extensions;
@@ -519,7 +520,7 @@ namespace Fluxzy
         }
 
         /// <summary>
-        ///     Use the managed BouncyCastle engine
+        ///     Use the managed BouncyCastle engine for every upstream connection
         /// </summary>
         /// <returns></returns>
         public FluxzySetting UseBouncyCastleSslEngine()
@@ -530,7 +531,9 @@ namespace Fluxzy
         }
 
         /// <summary>
-        ///     Use the default SSL Engine provided by the operating system
+        ///     Use the default SSL Engine provided by the operating system. A connection that
+        ///     a rule gives a TLS fingerprint to still goes through the BouncyCastle engine,
+        ///     the only one that can shape its ClientHello.
         /// </summary>
         /// <returns></returns>
         public FluxzySetting UseOsSslEngine()
@@ -617,6 +620,43 @@ namespace Fluxzy
         public FluxzySetting SetExportCertificateInSslInfo(bool value)
         {
             ExportCertificateInSslInfo = value;
+            return this;
+        }
+
+        /// <summary>
+        ///     Set the database that names the clients behind a TLS fingerprint. To complete the
+        ///     one shipped with fluxzy, pass <c>TlsClientDatabase.BuiltIn.With(...)</c>. Can be
+        ///     called while the proxy runs.
+        /// </summary>
+        public FluxzySetting SetTlsClientDatabase(TlsClientDatabase database)
+        {
+            TlsClientDatabase = database ?? throw new ArgumentNullException(nameof(database));
+
+            return this;
+        }
+
+        /// <summary>
+        ///     Collect the TLS fingerprint of every client, even when no rule reads it, so that
+        ///     each exchange is archived with the JA4 of its client. Off by default: the
+        ///     fingerprint is then only collected while a rule reads it.
+        /// </summary>
+        public FluxzySetting SetCollectTlsClientFingerprint(bool value)
+        {
+            CollectTlsClientFingerprint = value;
+
+            return this;
+        }
+
+        /// <summary>
+        ///     Set what an exchange that presents the TLS fingerprint of its client to the remote
+        ///     (<c>MirrorClientFingerprintAction</c>) does with what the client offers and fluxzy
+        ///     cannot negotiate: leave it out, or offer it and answer with a 528 when the handshake
+        ///     fails because of it.
+        /// </summary>
+        public FluxzySetting SetFingerprintMirrorPolicy(FingerprintMirrorPolicy policy)
+        {
+            FingerprintMirrorPolicy = policy;
+
             return this;
         }
 

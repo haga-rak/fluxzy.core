@@ -13,7 +13,7 @@ namespace Fluxzy.Rules.Actions
     /// Set a JA3 fingerprint of ongoing connection. 
     /// </summary>
     [ActionMetadata("Set a JA3 fingerprint of ongoing connection.")]
-    public class SetJa3FingerPrintAction : Action
+    public class SetJa3FingerPrintAction : Action, ITlsFingerprintAction
     {
         [JsonIgnore]
         [YamlIgnore]
@@ -43,6 +43,7 @@ namespace Fluxzy.Rules.Actions
         {
             if (!string.IsNullOrWhiteSpace(Value)) {
                 context.AdvancedTlsSettings.TlsFingerPrint = _fingerPrint;
+                context.AdvancedTlsSettings.ClientHelloMirror = null;
             }
 
             return default;

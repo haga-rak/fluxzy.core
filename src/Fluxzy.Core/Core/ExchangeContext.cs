@@ -15,6 +15,7 @@ using Fluxzy.Clients.Headers;
 using Fluxzy.Clients.Mock;
 using Fluxzy.Clients.Ssl;
 using Fluxzy.Core.Breakpoints;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Extensions;
 using Fluxzy.Misc.Streams;
 using Fluxzy.Rules;
@@ -223,6 +224,13 @@ namespace Fluxzy.Core
         ///     and resulting identity are bound to a single TCP connection. Implies HTTP/1.1 upstream.
         /// </summary>
         public bool RequireUpstreamPinning { get; set; }
+
+        /// <summary>
+        ///     The fingerprint of the ClientHello the client opened its connection with. Only set
+        ///     while an active rule declares, through <see cref="IClientHelloConsumer" />, that it
+        ///     reads it, and when the ClientHello could be parsed.
+        /// </summary>
+        internal TlsClientHelloFingerprint? ClientHello { get; set; }
 
         /// <summary>
         ///     Register a response body substitution

@@ -26,6 +26,14 @@ namespace Fluxzy
 
         string? EgressIp { get; }
 
+        /// <summary>
+        ///     The JA4 fingerprint of the TLS ClientHello the client opened its connection to
+        ///     fluxzy with. Null when the exchange did not come through TLS or when nothing
+        ///     asked for the fingerprint to be collected. An implementation that predates this
+        ///     member has none.
+        /// </summary>
+        string? ClientJa4 => null;
+
         string? Comment { get; }
 
         HashSet<Tag>? Tags { get; }

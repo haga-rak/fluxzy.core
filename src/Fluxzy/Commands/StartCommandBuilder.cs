@@ -18,6 +18,8 @@ using Fluxzy.Core.Pcap;
 using Fluxzy.Core.Pcap.Cli.Clients;
 using Fluxzy.Extensions;
 using Fluxzy.Rules;
+using Fluxzy.Rules.Actions;
+using Fluxzy.Rules.Filters;
 using Fluxzy.Utils.NativeOps.SystemProxySetup;
 using Fluxzy.Cli.Commands.PrettyOutput;
 using Microsoft.Extensions.Logging;
@@ -73,6 +75,11 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateSkipSslOption());
             command.AddOption(StartCommandOptions.CreateBouncyCastleOption());
             command.AddOption(StartCommandOptions.CreatePlatformAeadOption());
+            command.AddOption(StartCommandOptions.CreateMirrorFingerprintOption());
+            command.AddOption(StartCommandOptions.CreateMirrorPolicyOption());
+            command.AddOption(StartCommandOptions.CreateCollectFingerprintOption());
+            command.AddOption(StartCommandOptions.CreateTlsClientDatabaseOption());
+            command.AddOption(StartCommandOptions.CreateNoBuiltInTlsClientsOption());
             command.AddOption(StartCommandOptions.CreateTcpDumpOption());
             command.AddOption(StartCommandOptions.CreateOutOfProcCaptureOption());
             command.AddOption(StartCommandOptions.CreateCaptureLoopbackOption());
@@ -185,6 +192,11 @@ namespace Fluxzy.Cli.Commands
             var watchRules = invocationContext.ValueOrDefault<bool>("watch-rules");
             var timeout = invocationContext.Value<int?>("timeout");
             var idleTimeout = invocationContext.Value<int?>("idle-timeout");
+            var mirrorFingerprint = invocationContext.ValueOrDefault<bool>("mirror-fingerprint");
+            var mirrorPolicy = invocationContext.ValueOrDefault<FingerprintMirrorPolicy>("mirror-policy");
+            var collectFingerprint = invocationContext.ValueOrDefault<bool>("collect-fingerprint");
+            var tlsClientFileInfo = invocationContext.ValueOrDefault<FileInfo?>("tls-client-db");
+            var noBuiltInTlsClients = invocationContext.ValueOrDefault<bool>("no-builtin-tls-clients");
 
             FluxzySharedSetting.Use528 = !use502;
 
@@ -311,6 +323,53 @@ namespace Fluxzy.Cli.Commands
                 ruleContent = File.ReadAllText(ruleFile.FullName);
             }
 
+            if (mirrorFingerprint && skipDecryption) {
+                console.Error.WriteLine(
+                    "--mirror-fingerprint cannot be used with --skip-ssl-decryption: fluxzy opens no TLS " +
+                    "connection to the remote when it does not decrypt");
+
+                invocationContext.ExitCode = 1;
+
+                return;
+            }
+
+            if (noBuiltInTlsClients && tlsClientFileInfo == null) {
+                console.Error.WriteLine("--no-builtin-tls-clients needs --tls-client-db");
+                invocationContext.ExitCode = 1;
+
+                return;
+            }
+
+            var tlsClientFile = tlsClientFileInfo == null
+                ? null
+                : new TlsClientDatabaseFile(tlsClientFileInfo, !noBuiltInTlsClients);
+
+            if (tlsClientFile != null) {
+                try {
+                    proxyStartUpSetting.SetTlsClientDatabase(tlsClientFile.Load());
+                }
+                catch (Exception ex) when (TlsClientDatabaseFile.IsLoadError(ex)) {
+                    diagnostic.WriteLine($"Error while reading tls-client-db : {ex.Message}");
+                    invocationContext.ExitCode = 1;
+
+                    return;
+                }
+            }
+
+            proxyStartUpSetting.SetFingerprintMirrorPolicy(mirrorPolicy);
+            proxyStartUpSetting.SetCollectTlsClientFingerprint(collectFingerprint);
+
+            // Ahead of the rules of the rule file: when two rules shape the ClientHello of an
+            // exchange the last one decides, so the file has the last word over the option.
+            IEnumerable<Rule> CreateOptionRules()
+            {
+                if (mirrorFingerprint) {
+                    yield return new Rule(new MirrorClientFingerprintAction(), AnyFilter.Default);
+                }
+            }
+
+            proxyStartUpSetting.AddAlterationRules(CreateOptionRules());
+
             if (ruleContent != null) {
                 try {
                     proxyStartUpSetting.AddAlterationRules(RuleFileWatcher.Parse(ruleContent));
@@ -429,7 +488,12 @@ namespace Fluxzy.Cli.Commands
                         : null;
 
                     await using var ruleFileWatcher = watchRules
-                        ? new RuleFileWatcher(proxy, ruleFile!, ruleContent!, status, console.Error)
+                        ? new RuleFileWatcher(proxy, ruleFile!, ruleContent!, CreateOptionRules, status,
+                            console.Error)
+                        : null;
+
+                    await using var tlsClientFileWatcher = watchRules
+                        ? tlsClientFile?.Watch(proxyStartUpSetting, status, console.Error)
                         : null;
 
                     try {

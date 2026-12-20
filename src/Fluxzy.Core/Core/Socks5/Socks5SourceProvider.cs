@@ -6,7 +6,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
-using Fluxzy.Clients.Ssl;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Misc.ResizableBuffers;
 
 namespace Fluxzy.Core.Socks5
@@ -23,6 +23,7 @@ namespace Fluxzy.Core.Socks5
         private readonly IExchangeContextBuilder _contextBuilder;
         private readonly IDnsSolver _dnsSolver;
         private readonly bool _recoverHostNameFromSni;
+        private readonly ClientHelloCollector _clientHelloCollector;
 
         public Socks5SourceProvider(
             SecureConnectionUpdater secureConnectionUpdater,
@@ -30,9 +31,11 @@ namespace Fluxzy.Core.Socks5
             ProxyAuthenticationMethod proxyAuthenticationMethod,
             IExchangeContextBuilder contextBuilder,
             IDnsSolver dnsSolver,
-            bool recoverHostNameFromSni = false)
+            bool recoverHostNameFromSni = false,
+            ClientHelloCollector? clientHelloCollector = null)
             : base(idProvider)
         {
+            _clientHelloCollector = clientHelloCollector ?? ClientHelloCollector.Disabled;
             _secureConnectionUpdater = secureConnectionUpdater;
             _idProvider = idProvider;
             _authAdapter = new Socks5AuthenticationAdapter(proxyAuthenticationMethod);
@@ -141,23 +144,16 @@ namespace Fluxzy.Core.Socks5
                 workBuffer,
                 token).ConfigureAwait(false);
 
-            // 9. When the SOCKS target is an IP, recover the host from the TLS SNI before the exchange
-            // context exists, so authority-scope rules see the recovered host. The original IP is pinned
-            // on every context created for this connection (unless a rule forces another one), keeping
-            // the upstream off the resolver. Peeked bytes are replayed, so the handshake/tunnel is intact.
-            var contextBuilder = _contextBuilder;
+            // 9. Read the ClientHello now if something needs it before the exchange context exists.
+            // The bytes read are given back by the returned stream, so the handshake or the tunnel
+            // that follows is intact.
+            var tunnelClientHello = await TunnelClientHello.ReadBeforeAuthorityRulesAsync(
+                _clientHelloCollector, stream, authority, _recoverHostNameFromSni, token).ConfigureAwait(false);
 
-            if (_recoverHostNameFromSni && IPAddress.TryParse(request.DestinationAddress, out var targetIp))
-            {
-                var recovery = await TlsClientHelloParser.RecoverAsync(stream, token).ConfigureAwait(false);
-                stream = recovery.RecomposedStream;
+            stream = tunnelClientHello.Stream;
+            authority = tunnelClientHello.Authority;
 
-                if (recovery.SniHost is { } sniHost)
-                {
-                    authority = new Authority(sniHost, authority.Port, authority.Secure);
-                    contextBuilder = new PinnedIpExchangeContextBuilder(_contextBuilder, targetIp);
-                }
-            }
+            var contextBuilder = TunnelClientHello.Bind(_contextBuilder, tunnelClientHello.State);
 
             // 10. Create exchange context
             var exchangeContext = await contextBuilder.Create(authority, true).ConfigureAwait(false);
@@ -189,9 +185,15 @@ namespace Fluxzy.Core.Socks5
 
             // 13. Perform TLS upgrade if not blind mode
             var certStart = ITimingProvider.Default.Instant();
+            var clientHello = tunnelClientHello.ReadResult
+                              ?? await _clientHelloCollector.ReadInHandshakeAsync(stream, token).ConfigureAwait(false);
+
             var authenticateResult = await _secureConnectionUpdater.AuthenticateAsServer(
-                stream, authority.HostName, exchangeContext, token).ConfigureAwait(false);
+                stream, authority.HostName, exchangeContext, token, clientHello).ConfigureAwait(false);
             var certEnd = ITimingProvider.Default.Instant();
+
+            contextBuilder = TunnelClientHello.BindHandshakeFingerprint(
+                contextBuilder, tunnelClientHello.State, exchangeContext, authenticateResult.ClientHello);
 
             authority = new Authority(authority.HostName, authority.Port, authenticateResult.IsSsl);
 

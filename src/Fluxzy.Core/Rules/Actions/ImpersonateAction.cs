@@ -21,7 +21,7 @@ namespace Fluxzy.Rules.Actions
     ///     Impersonate a browser or client by changing the TLS fingerprint, HTTP/2 settings and headers.
     /// </summary>
     [ActionMetadata("Impersonate a browser or client by changing the TLS fingerprint, HTTP/2 settings and headers.")]
-    public class ImpersonateAction : Action
+    public class ImpersonateAction : Action, ITlsFingerprintAction
     {
         [JsonIgnore]
         [YamlIgnore]
@@ -78,6 +78,7 @@ namespace Fluxzy.Rules.Actions
         {
             if (_configuration != null) {
                 context.AdvancedTlsSettings.TlsFingerPrint = _fingerPrint;
+                context.AdvancedTlsSettings.ClientHelloMirror = null;
 
                 var streamSetting = _configuration.H2Settings.ToH2StreamSetting();
 
@@ -110,22 +111,6 @@ namespace Fluxzy.Rules.Actions
             yield return new ActionExample("Impersonate CHROME 131 on Windows",
                 new ImpersonateAction("Chrome_Windows_131")
             );
-        }
-
-        public override IEnumerable<ValidationResult> Validate(FluxzySetting setting, Filter filter)
-        {
-            if (setting.UseBouncyCastle) {
-                yield break;
-            }
-
-            yield return new ValidationResult(
-                ValidationRuleLevel.Warning,
-                "Impersonate action requires BouncyCastle to be enabled.",
-                FriendlyName);
-
-            foreach (var result in base.Validate(setting, filter)) {
-                yield return result;
-            }
         }
     }
 }

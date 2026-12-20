@@ -9,6 +9,7 @@ using System.Net;
 using System.Security.Authentication;
 using System.Text.Json.Serialization;
 using Fluxzy.Certificates;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Actions.HighLevelActions;
@@ -22,6 +23,8 @@ namespace Fluxzy
     /// </summary>
     public partial class FluxzySetting
     {
+        private volatile TlsClientDatabase _tlsClientDatabase = TlsClientDatabase.BuiltIn;
+
         [JsonConstructor]
         public FluxzySetting()
         {
@@ -197,7 +200,9 @@ namespace Fluxzy
         public bool OutOfProcCapture { get; internal set; } = true;
 
         /// <summary>
-        ///     Using bouncy castle for ssl streams instead of OsDefault (SChannel or OpenSSL)
+        ///     Using bouncy castle for every ssl stream instead of OsDefault (SChannel or OpenSSL).
+        ///     When false, bouncy castle is still used for the connections that a rule gives a
+        ///     TLS fingerprint to.
         /// </summary>
         [JsonInclude]
         public bool UseBouncyCastle { get; internal set; }
@@ -341,6 +346,37 @@ namespace Fluxzy
         /// </summary>
         [JsonInclude]
         public int MaxPinnedConnectionsPerDownstream { get; internal set; } = 64;
+
+        /// <summary>
+        ///     The database that names the clients behind a TLS fingerprint, read by
+        ///     <see cref="Rules.Filters.TlsClientNameFilter" />. It can be changed while the proxy
+        ///     runs: the next evaluation of the filter uses the new one.
+        /// </summary>
+        [JsonIgnore]
+        public TlsClientDatabase TlsClientDatabase
+        {
+            get => _tlsClientDatabase;
+            internal set => _tlsClientDatabase = value;
+        }
+
+        /// <summary>
+        ///     What an exchange that presents the TLS fingerprint of its client to the remote
+        ///     does with what the client offers and fluxzy cannot negotiate: leave it out, or
+        ///     offer it and fail when the server builds on it. Default is
+        ///     <see cref="Fluxzy.FingerprintMirrorPolicy.BestEffort" />.
+        /// </summary>
+        [JsonInclude]
+        public FingerprintMirrorPolicy FingerprintMirrorPolicy { get; internal set; } =
+            FingerprintMirrorPolicy.BestEffort;
+
+        /// <summary>
+        ///     When true, the TLS fingerprint of every client is collected, even when no rule
+        ///     reads it, so that each exchange is archived with the JA4 of its client
+        ///     (<see cref="IExchange.ClientJa4" />). When false, which is the default, the
+        ///     fingerprint is only collected while a rule reads it.
+        /// </summary>
+        [JsonInclude]
+        public bool CollectTlsClientFingerprint { get; internal set; }
 
         internal IEnumerable<Rule> FixedRules()
         {

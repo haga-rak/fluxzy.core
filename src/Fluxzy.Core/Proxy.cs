@@ -13,9 +13,8 @@ using Fluxzy.Certificates;
 using Fluxzy.Clients;
 using Fluxzy.Clients.Dns;
 using Fluxzy.Clients.Ssl;
-using Fluxzy.Clients.Ssl.BouncyCastle;
-using Fluxzy.Clients.Ssl.SChannel;
 using Fluxzy.Core;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Logging;
 using Fluxzy.Misc;
 using Fluxzy.Misc.ResizableBuffers;
@@ -149,9 +148,7 @@ namespace Fluxzy
                 tcpConnectionProvider1 = ITcpConnectionProvider.Default;
             }
 
-            var sslConnectionBuilder = startupSetting.UseBouncyCastle
-                ? (ISslConnectionBuilder) new BouncyCastleConnectionBuilder()
-                : new SChannelConnectionBuilder();
+            var sslConnectionBuilder = AutomaticSslConnectionBuilder.Create(startupSetting.UseBouncyCastle);
 
             var dnsSolver1 = dnsSolver ?? new DefaultDnsResolver();
 
@@ -175,12 +172,16 @@ namespace Fluxzy
 
             var exchangeContextBuilder = new ExchangeContextBuilder(_runTimeSetting);
 
+            // Reads the ClientHello of the clients only while a rule needs it.
+            var runTimeSetting = _runTimeSetting;
+            var clientHelloCollector = new ClientHelloCollector(() => runTimeSetting.ClientHelloCapture);
+
             _proxyOrchestrator = new ProxyOrchestrator(
                 _runTimeSetting,
                 ExchangeSourceProviderHelper.GetSourceProvider(
                     startupSetting, secureConnectionManager,
                     IdProvider, certificateProvider, proxyAuthenticationMethod, exchangeContextBuilder,
-                    dnsSolver1),
+                    dnsSolver1, clientHelloCollector),
                 poolBuilder);
 
             if (!StartupSetting.AlterationRules.Any(t => t.Action is SkipSslTunnelingAction &&

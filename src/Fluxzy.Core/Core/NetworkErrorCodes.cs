@@ -31,6 +31,7 @@ namespace Fluxzy.Core
         public const string TlsCertUntrusted = "tls_cert_untrusted";
         public const string TlsCertInvalid = "tls_cert_invalid";
         public const string TlsHandshakeFailure = "tls_handshake_failure";
+        public const string TlsFingerprintMirrorFailed = "tls_fingerprint_mirror_failed";
 
         // Other
         public const string ProtocolError = "protocol_error";

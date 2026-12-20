@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
 using Fluxzy.Clients.H11;
-using Fluxzy.Clients.Ssl;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Misc.ResizableBuffers;
 using Fluxzy.Misc.Streams;
 using Fluxzy.Utils;
@@ -30,15 +30,18 @@ namespace Fluxzy.Core
         private readonly IExchangeContextBuilder _contextBuilder;
         private readonly SecureConnectionUpdater _secureConnectionUpdater;
         private readonly bool _recoverHostNameFromSni;
+        private readonly ClientHelloCollector _clientHelloCollector;
         private readonly int _attemptCount;
 
         public FromProxyConnectSourceProvider(
             SecureConnectionUpdater secureConnectionUpdater,
             IIdProvider idProvider, ProxyAuthenticationMethod proxyAuthenticationMethod,
             IExchangeContextBuilder contextBuilder,
-            bool recoverHostNameFromSni = false) :
+            bool recoverHostNameFromSni = false,
+            ClientHelloCollector? clientHelloCollector = null) :
             base (idProvider)
         {
+            _clientHelloCollector = clientHelloCollector ?? ClientHelloCollector.Disabled;
             _secureConnectionUpdater = secureConnectionUpdater;
             _idProvider = idProvider;
             _proxyAuthenticationMethod = proxyAuthenticationMethod;
@@ -118,18 +121,13 @@ namespace Fluxzy.Core
 
                 await stream.WriteAsync(new ReadOnlyMemory<byte>(AcceptTunnelResponse), token);
 
-                // See Socks5SourceProvider: when the CONNECT target is an IP, recover the host from the
-                // TLS SNI before the exchange context exists, so authority-scope rules see the recovered
-                // host. The original IP is pinned on every context created for this connection.
-                if (_recoverHostNameFromSni && IPAddress.TryParse(authority.HostName, out var targetIp)) {
-                    var recovery = await TlsClientHelloParser.RecoverAsync(stream, token).ConfigureAwait(false);
-                    stream = recovery.RecomposedStream;
+                // Read the ClientHello now if something needs it before the exchange context exists.
+                var tunnelClientHello = await TunnelClientHello.ReadBeforeAuthorityRulesAsync(
+                    _clientHelloCollector, stream, authority, _recoverHostNameFromSni, token).ConfigureAwait(false);
 
-                    if (recovery.SniHost is { } sniHost) {
-                        authority = new Authority(sniHost, authority.Port, authority.Secure);
-                        contextBuilder = new PinnedIpExchangeContextBuilder(contextBuilder, targetIp);
-                    }
-                }
+                stream = tunnelClientHello.Stream;
+                authority = tunnelClientHello.Authority;
+                contextBuilder = TunnelClientHello.Bind(contextBuilder, tunnelClientHello.State);
 
                 var exchangeContext = await contextBuilder.Create(authority, true).ConfigureAwait(false);
 
@@ -153,8 +151,14 @@ namespace Fluxzy.Core
                 var certStart = ITimingProvider.Default.Instant();
                 var certEnd = ITimingProvider.Default.Instant();
 
+                var clientHello = tunnelClientHello.ReadResult
+                                  ?? await _clientHelloCollector.ReadInHandshakeAsync(stream, token).ConfigureAwait(false);
+
                 var authenticateResult = await _secureConnectionUpdater.AuthenticateAsServer(
-                    stream, authority.HostName, exchangeContext, token).ConfigureAwait(false);
+                    stream, authority.HostName, exchangeContext, token, clientHello).ConfigureAwait(false);
+
+                contextBuilder = TunnelClientHello.BindHandshakeFingerprint(
+                    contextBuilder, tunnelClientHello.State, exchangeContext, authenticateResult.ClientHello);
 
                 authority = new Authority(authority.HostName, authority.Port, authenticateResult.IsSsl);
 

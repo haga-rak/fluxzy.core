@@ -119,6 +119,8 @@ Commands:
   diff <a> <b>                            Compare two captures, or two exchanges with --id
   replay <input-file-or-directory>        Send the requests of a capture again and record the new exchanges
   rule                                    List the filters and actions of rule files, check a rule file
+  tls-client                              See the TLS fingerprint (JA4) of clients, and what the database of known
+                                          TLS clients says of them
   shell <command>                         Open a shell, or run a command, whose HTTP clients go through a running
                                           fluxzy instance and trust its root certificate
 ```  
@@ -149,7 +151,28 @@ Options:
                                                        `SkipRemoteCertificateValidationAction` for specific host only
                                                        [default: False]
   -ss, --skip-ssl-decryption                           Disable ssl traffic decryption [default: False]
-  -b, --bouncy-castle                                  Use Bouncy Castle as SSL/TLS provider [default: False]
+  -b, --bouncy-castle                                  Use Bouncy Castle as SSL/TLS provider for every connection to a remote.
+                                                       Without it, only the connections that present a TLS fingerprint
+                                                       (impersonation, mirror) go through Bouncy Castle [default: False]
+  --mirror-fingerprint                                 Present the TLS fingerprint of each client to the remote: the
+                                                       connection to the remote is opened with the ClientHello the client sent
+                                                       to fluxzy, so the remote sees the JA3 and JA4 of the client. Same as
+                                                       `MirrorClientFingerprintAction` on every exchange, placed before the
+                                                       rules of the rule file [default: False]
+  --mirror-policy <best-effort|exact>                  What a mirrored fingerprint does with what the client offers and fluxzy
+                                                       cannot negotiate. best-effort leaves it out: a handshake never fails
+                                                       because of the mirror, but the JA4 seen by the remote may differ. exact
+                                                       offers it as the client did: the exchange is answered with a 528 when
+                                                       the handshake fails because of it [default: BestEffort]
+  --collect-fingerprint                                Read the TLS fingerprint of every client, so that each captured
+                                                       exchange holds the JA4 of its client (`clientJa4`). Without it, the
+                                                       fingerprint is read only when a rule uses it [default: False]
+  --tls-client-db <tls-client-db>                      Add the entries of a file to the TLS clients that `TlsClientNameFilter`
+                                                       knows by name. One entry per line: `ja4;name;platform;version`,
+                                                       platform and version are optional, a line that starts with # is a
+                                                       comment []
+  --no-builtin-tls-clients                             With --tls-client-db, know only the TLS clients of the file, without
+                                                       the ones shipped with fluxzy [default: False]
   -c, --include-dump                                   Include tcp dumps on captured output [default: False]
   --external-capture                                   Indicates that the raw capture will be done by an external process
                                                        [default: False]
@@ -188,8 +211,8 @@ Options:
                                                        certificates). The file is removed when the session is over. `fluxzy
                                                        stop <ready-file>` ends the session from another process []
   --watch-rules                                        Apply the rule file again each time it changes, without restarting. A
-                                                       file that is not valid leaves the current rules in place
-                                                       [default: False]
+                                                       file that is not valid leaves the current rules in place. The file of
+                                                       --tls-client-db is read again the same way [default: False]
   --ndjson                                             Print one JSON object per completed exchange on stdout (newline
                                                        delimited), with the schema of `dissect --ndjson`. Status messages go
                                                        to stderr. Body lengths are present only when the session is archived
@@ -228,6 +251,46 @@ fluxzy stop ready.json   # returns once capture.fxzy is packed
 
 `--timeout` and `--idle-timeout` end a session on their own, `--watch-rules` applies the rule file again
 when it changes, and `--ndjson` prints each exchange as a JSON line while the session runs.
+</details>
+
+<details>
+    <summary>TLS fingerprint of the client</summary>
+
+A server that looks at JA3 or JA4 sees fluxzy, not the client behind it. `--mirror-fingerprint` opens the
+connection to the remote with the ClientHello the client sent, and `--collect-fingerprint` keeps the JA4 of
+each client in the capture:
+
+```bash
+fluxzy start --mirror-fingerprint --collect-fingerprint -o capture.fxzy
+fluxzy dissect capture.fxzy -f "{client-ja4} {url}"
+```
+
+What the client offers and fluxzy cannot negotiate is left out by default, so a handshake never fails because
+of the mirror. `--mirror-policy exact` offers it as the client did, and answers with a 528 when the handshake
+fails because of it.
+
+`TlsClientFingerprintFilter` selects exchanges on the JA4 and `TlsClientNameFilter` on the name of a known
+client. `--tls-client-db` adds your own clients to the ones shipped with fluxzy, one `ja4;name;platform;version`
+per line:
+
+```bash
+echo "t13d1011h2_61a7ad8aa9b6_3fcd1a44f3e3;Checkout probe;Linux" > clients.txt
+fluxzy start --tls-client-db clients.txt -r rule.yaml
+```
+
+`fluxzy tls-client` shows fingerprints and writes these lines for you:
+
+```bash
+# Point a client to https://127.0.0.1:44345 and get the line of its fingerprint in clients.txt
+fluxzy tls-client listen --name "Checkout probe" --platform Linux --append clients.txt
+
+# The fingerprints of a capture, with the User-Agent headers sent with them
+fluxzy tls-client scan capture.fxzy
+fluxzy tls-client scan capture.fxzy --suggest >> clients.txt   # named after the User-Agent: read them first
+
+fluxzy tls-client list                                          # the clients shipped with fluxzy
+fluxzy tls-client lookup t13d1516h2_8daaf6152771_02713d6af862   # who sends this JA4
+```
 </details>
 
 <details>

@@ -42,7 +42,9 @@ namespace Fluxzy.Clients
         private readonly RealtimeArchiveWriter _archiveWriter;
         private readonly IDnsSolver _dnsSolver;
 
-        private readonly ConcurrentDictionary<Authority, IHttpConnectionPool> _connectionPools = new();
+        // Shared pools. The key holds the authority and how fluxzy presents itself to it, so an
+        // exchange never rides a connection opened with another TLS or HTTP/2 fingerprint.
+        private readonly ConcurrentDictionary<ConnectionPoolKey, IHttpConnectionPool> _connectionPools = new();
 
         // Upstream connections pinned to a single downstream connection (connection-oriented
         // auth). Keyed by the downstream pipe so the pins die with the client that owns them.
@@ -54,9 +56,9 @@ namespace Fluxzy.Clients
 
         private readonly ConcurrentDictionary<string, DefaultDnsResolver> _dnsSolversCache = new();
 
-        // Self-cleaning mode: the per-authority LockInfo/SemaphoreSlim is removed as soon
+        // Self-cleaning mode: the per-key LockInfo/SemaphoreSlim is removed as soon
         // as no creation is in flight, otherwise the registry grows with each distinct host.
-        private readonly Synchronizer<Authority> _synchronizer = new();
+        private readonly Synchronizer<ConnectionPoolKey> _synchronizer = new();
 
         public PoolBuilder(
             RemoteConnectionBuilder remoteConnectionBuilder,
@@ -118,6 +120,8 @@ namespace Fluxzy.Clients
                 return mockedConnectionPool;
             }
 
+            EnforceFingerprintMirrorPolicy(exchange, proxyRuntimeSetting);
+
             // Connection-oriented auth: serve the exchange from a pool dedicated to this
             // downstream connection. The pin is sticky, so the requests that follow the
             // handshake (which carry no Authorization header) keep the same connection.
@@ -137,10 +141,14 @@ namespace Fluxzy.Clients
             if (exchange.Request.Header.IsWebSocketRequest || exchange.Context.BlindMode)
                 forceNewConnection = true;
 
-            // Fast path: reuse existing pool without acquiring the per-authority semaphore.
+            // Rules have run up to DnsSolveDone: what the exchange asks of its upstream
+            // connection is settled.
+            var poolKey = ConnectionPoolKey.From(exchange);
+
+            // Fast path: reuse existing pool without acquiring the per-key semaphore.
             // Pools are only stored after Init(), so any pool found here is fully initialised.
             if (!forceNewConnection
-                && _connectionPools.TryGetValue(exchange.Authority, out var existingPool)
+                && _connectionPools.TryGetValue(poolKey, out var existingPool)
                 && !existingPool.Complete) {
 
                 if (exchange.Metrics.RetrievingPool == default)
@@ -151,8 +159,8 @@ namespace Fluxzy.Clients
                 return existingPool;
             }
 
-            // Slow path: acquire per-authority semaphore for pool creation
-            using var syncGuard = await _synchronizer.LockAsync(exchange.Authority, cancellationToken)
+            // Slow path: acquire per-key semaphore for pool creation
+            using var syncGuard = await _synchronizer.LockAsync(poolKey, cancellationToken)
                                                      .ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -160,9 +168,10 @@ namespace Fluxzy.Clients
             // Double-check after acquiring semaphore — another thread may have
             // created the pool while we waited.
             if (!forceNewConnection) {
-                if (_connectionPools.TryGetValue(exchange.Authority, out var pool)) {
+                if (_connectionPools.TryGetValue(poolKey, out var pool)) {
                     if (pool.Complete) {
-                        _connectionPools.TryRemove(exchange.Authority, out _);
+                        _connectionPools.TryRemove(
+                            new KeyValuePair<ConnectionPoolKey, IHttpConnectionPool>(poolKey, pool));
                     }
                     else {
                         if (exchange.Metrics.RetrievingPool == default)
@@ -204,7 +213,7 @@ namespace Fluxzy.Clients
 
                 var http11ConnectionPool = new Http11ConnectionPool(exchange.Authority,
                     _remoteConnectionBuilder, _timingProvider, proxyRuntimeSetting,
-                    _archiveWriter!, dnsResolutionResult, OnConnectionFaulted);
+                    _archiveWriter!, dnsResolutionResult, EvictOnFault(poolKey));
 
                 exchange.HttpVersion = "HTTP/1.1";
 
@@ -215,7 +224,7 @@ namespace Fluxzy.Clients
                 }
 
                 http11ConnectionPool.Init();
-                _connectionPools[exchange.Authority] = http11ConnectionPool;
+                _connectionPools[poolKey] = http11ConnectionPool;
 
                 return http11ConnectionPool;
             }
@@ -250,14 +259,14 @@ namespace Fluxzy.Clients
             if (openingResult.Type == RemoteConnectionResultType.Http11) {
                 var http11ConnectionPool = new Http11ConnectionPool(exchange.Authority,
                     _remoteConnectionBuilder, _timingProvider, proxyRuntimeSetting, _archiveWriter,
-                    dnsResolutionResult, OnConnectionFaulted);
+                    dnsResolutionResult, EvictOnFault(poolKey));
 
                 exchange.HttpVersion = exchange.Connection!.HttpVersion = "HTTP/1.1";
 
                 _archiveWriter.Update(openingResult.Connection, cancellationToken);
 
                 http11ConnectionPool.Init();
-                _connectionPools[exchange.Authority] = http11ConnectionPool;
+                _connectionPools[poolKey] = http11ConnectionPool;
 
                 return http11ConnectionPool;
             }
@@ -272,7 +281,7 @@ namespace Fluxzy.Clients
                     openingResult.Connection
                                  .ReadStream!, // Read and write stream are the same after the sslhandshake
                     h2StreamSetting,
-                    exchange.Authority, exchange.Connection!, OnConnectionFaulted,
+                    exchange.Authority, exchange.Connection!, EvictOnFault(poolKey),
                     proxyRuntimeSetting.GetLogger<H2ConnectionPool>(), _archiveWriter);
 
                 exchange.HttpVersion = exchange.Connection!.HttpVersion = "HTTP/2";
@@ -288,7 +297,7 @@ namespace Fluxzy.Clients
                     throw;
                 }
 
-                _connectionPools[exchange.Authority] = h2ConnectionPool;
+                _connectionPools[poolKey] = h2ConnectionPool;
 
                 return h2ConnectionPool;
             }
@@ -418,21 +427,79 @@ namespace Fluxzy.Clients
                         proxyRuntimeSetting.GetInternalProxyAuthentication() : null));
         }
 
-        private void OnConnectionFaulted(IHttpConnectionPool h2ConnectionPool)
+        /// <summary>
+        ///     The callback a shared pool fires when it is finished (transport fault, idle
+        ///     teardown). Built on pool creation only, so the reuse path allocates nothing.
+        /// </summary>
+        /// <summary>
+        ///     For an exchange that presents the ClientHello of its client to the remote. Fails
+        ///     it when the mirror has to be exact and there is no ClientHello to send, or one
+        ///     that cannot be sent whole. Otherwise the exchange goes on, and what the mirror
+        ///     changes or risks is said once per fingerprint.
+        /// </summary>
+        private void EnforceFingerprintMirrorPolicy(Exchange exchange, ProxyRuntimeSetting proxyRuntimeSetting)
         {
-            var removed = _connectionPools.TryRemove(h2ConnectionPool.Authority, out _);
+            var mirror = exchange.Context.AdvancedTlsSettings.ClientHelloMirror;
 
-            if (!removed)
+            if (mirror == null)
                 return;
 
-            FluxzyLogEvents.LogConnectionEvicted(_logger, h2ConnectionPool, "PoolFaulted");
+            // No ClientHello is sent by fluxzy on these.
+            if (!exchange.Authority.Secure || exchange.Context.BlindMode)
+                return;
+
+            var policy = proxyRuntimeSetting.StartupSetting.FingerprintMirrorPolicy;
+
+            if (policy == FingerprintMirrorPolicy.Exact && !mirror.KeepsFingerprint) {
+                throw new ClientErrorException(0,
+                    $"The TLS fingerprint of the client cannot be presented to {exchange.Authority.HostName}. " +
+                    $"{mirror.DescribeGap()} " +
+                    $"The exchange was not sent because the fingerprint mirror policy is " +
+                    $"{nameof(FingerprintMirrorPolicy.Exact)}.",
+                    networkErrorCode: NetworkErrorCodes.TlsFingerprintMirrorFailed);
+            }
+
+            if (mirror.IsExact && mirror.Unsupported.Count == 0)
+                return;
+
+            if (!mirror.TryMarkGapReported())
+                return;
+
+            if (!mirror.KeepsFingerprint) {
+                _logger.LogWarning(
+                    "Mirroring a client fingerprint as closely as possible. {Gap} {Outcome}",
+                    mirror.DescribeGap(),
+                    mirror.IsAvailable
+                        ? "The remote sees another JA4 than the one of the client."
+                        : "The ClientHello of fluxzy is sent instead.");
+
+                return;
+            }
+
+            _logger.LogInformation(
+                "Mirroring a client fingerprint. {Gap} {Risk}", mirror.DescribeGap(), mirror.DescribeRisk());
+        }
+
+        private Action<IHttpConnectionPool> EvictOnFault(ConnectionPoolKey poolKey)
+        {
+            return pool => OnConnectionFaulted(poolKey, pool);
+        }
+
+        private void OnConnectionFaulted(ConnectionPoolKey poolKey, IHttpConnectionPool faultedPool)
+        {
+            // Only this exact pool: a newer one may already be registered under the same key.
+            var removed = _connectionPools.TryRemove(
+                new KeyValuePair<ConnectionPoolKey, IHttpConnectionPool>(poolKey, faultedPool));
+
+            if (removed)
+                FluxzyLogEvents.LogConnectionEvicted(_logger, faultedPool, "PoolFaulted");
 
             // Disposal runs asynchronously after the H2ConnectionPool's own
             // OnLoopEnd cleanup has completed (see the reordering in
             // H2ConnectionPool.OnLoopEnd). We do not block the caller here, but we
             // also do not discard the ValueTask: ObserveDisposal awaits it and
             // swallows any error so it doesn't surface as UnobservedTaskException.
-            _ = ObserveDisposal(h2ConnectionPool);
+            _ = ObserveDisposal(faultedPool);
         }
 
         private static async Task ObserveDisposal(IHttpConnectionPool pool)

@@ -12,7 +12,7 @@ using Fluxzy.Certificates;
 using Fluxzy.Clients;
 using Fluxzy.Core;
 using Fluxzy.Rules;
-using Fluxzy.Tests.UnitTests.Ssl;
+using Fluxzy.Tests.UnitTests.ClientHello;
 using Xunit;
 
 namespace Fluxzy.Tests.UnitTests.Core
@@ -48,7 +48,7 @@ namespace Fluxzy.Tests.UnitTests.Core
         [Fact]
         public async Task Connect_BlindMode_WithPipelinedClientHello_ReplaysBytesToTunnel()
         {
-            var clientHello = TlsClientHelloParserTests.BuildClientHello("example.com");
+            var clientHello = ClientHelloBytes.HelloRecord("example.com");
 
             var result = await Run(blindMode: true, async (clientStream, token) => {
                 var connect = Encoding.ASCII.GetBytes($"CONNECT {Target} HTTP/1.1\r\nHost: {Target}\r\n\r\n");
