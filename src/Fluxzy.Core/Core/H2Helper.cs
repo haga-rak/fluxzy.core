@@ -39,10 +39,12 @@ namespace Fluxzy.Core
         }
 
         /// <summary>
-        /// Should return true if an ACK frame is need to be sent
+        ///     Reads a SETTINGS frame received from a client.
+        ///     Returns true if an ACK frame is to be sent.
         /// </summary>
         /// <param name="streamSetting"></param>
         /// <param name="frame"></param>
+        /// <param name="fatalError">Set when the frame is a connection error</param>
         /// <returns></returns>
         public static bool ProcessSettingFrame(
             H2StreamSetting streamSetting, H2FrameReadResult frame, out H2ErrorCode? fatalError)
@@ -63,8 +65,10 @@ namespace Fluxzy.Core
 
                     ProcessIncomingSettingFrame(streamSetting, ref settingFrame);
 
+                    // The frame comes from a client, which may send 0 or 1: only a server must
+                    // not send 1 (RFC 9113, 6.5.2). Nothing is pushed to the client either way.
                     if (settingFrame.SettingIdentifier == SettingIdentifier.SettingsEnablePush
-                        && settingFrame.Value > 0) {
+                        && settingFrame.Value != 0 && settingFrame.Value != 1) {
                         fatalError = H2ErrorCode.ProtocolError;
                     }
                 }
