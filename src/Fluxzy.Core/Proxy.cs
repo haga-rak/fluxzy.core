@@ -131,7 +131,9 @@ namespace Fluxzy
             // Reads the HTTP/2 fingerprint of the clients only while a rule needs it. The
             // runtime setting is created further down: it is read when a connection starts.
             var clientH2FingerprintCollector =
-                new ClientH2FingerprintCollector(() => _runTimeSetting?.CollectClientH2Fingerprint ?? false);
+                new ClientH2FingerprintCollector(
+                    () => _runTimeSetting?.CollectClientH2Fingerprint ?? false,
+                    () => _runTimeSetting?.RulesReadClientH2Fingerprint ?? false);
 
             var secureConnectionManager = new SecureConnectionUpdater(
                 certificateProvider, startupSetting.ServeH2,

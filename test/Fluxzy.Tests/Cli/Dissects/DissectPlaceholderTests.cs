@@ -68,6 +68,49 @@ namespace Fluxzy.Tests.Cli.Dissects
                 document.RootElement.EnumerateArray().Single().GetProperty("clientJa4").GetString());
         }
 
+        private const string FirefoxH2 = "1:65536;2:0;4:131072;5:16384|12517377|0|m,p,a,s";
+
+        private static Task<ClientH2FingerprintCapture> CaptureOfFirefoxH2()
+        {
+            return ClientH2FingerprintCapture.CreateWith(
+                Fluxzy.Clients.H2.H2Fingerprint.Parse(FirefoxH2, new Fluxzy.Clients.H2.H2StreamPriority(42), 3));
+        }
+
+        [Fact]
+        public async Task Client_H2_Fingerprint_Of_An_Archive_That_Has_It()
+        {
+            await using var capture = await CaptureOfFirefoxH2();
+
+            var runResult = await InternalRun(capture.Directory, "-f", "{client-h2-fingerprint}");
+
+            Assert.Equal(0, runResult.ExitCode);
+            Assert.Equal(FirefoxH2, runResult.StandardOutput.ReadAsString().TrimEnd('\r', '\n'));
+        }
+
+        [Fact]
+        public async Task Client_H2_Fingerprint_In_Json_Of_An_Archive_That_Has_It()
+        {
+            await using var capture = await CaptureOfFirefoxH2();
+
+            var runResult = await InternalRun(capture.Directory, "--json");
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            using var document = JsonDocument.Parse(runResult.StandardOutput.ReadAsString());
+
+            Assert.Equal(FirefoxH2,
+                document.RootElement.EnumerateArray().Single().GetProperty("clientH2Fingerprint").GetString());
+        }
+
+        [Fact]
+        public async Task Client_H2_Fingerprint_Is_Empty_For_An_Archive_Without_It()
+        {
+            var runResult = await InternalRun(Archive, "-i", "99", "-f", "{client-h2-fingerprint}");
+
+            Assert.Equal(0, runResult.ExitCode);
+            Assert.Equal(string.Empty, runResult.StandardOutput.ReadAsString().TrimEnd('\r', '\n'));
+        }
+
         [Fact]
         public async Task Client_Ja4_Is_Empty_For_An_Archive_Without_It()
         {

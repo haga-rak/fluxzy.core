@@ -169,9 +169,10 @@ Options:
                                                        cannot honour server push and frames above 128 KB: best-effort announces
                                                        push as disabled and a lower frame size, exact announces what the client
                                                        did [default: BestEffort]
-  --collect-fingerprint                                Read the TLS fingerprint of every client, so that each captured
-                                                       exchange holds the JA4 of its client (`clientJa4`). Without it, the
-                                                       fingerprint is read only when a rule uses it [default: False]
+  --collect-fingerprint                                Read the TLS fingerprint of every client, so that each captured exchange
+                                                       holds the JA4 of its client (`clientJa4`), and its HTTP/2 fingerprint
+                                                       (`clientH2Fingerprint`) when the client speaks HTTP/2 to fluxzy. Without
+                                                       it, a fingerprint is read only when a rule uses it [default: False]
   --tls-client-db <tls-client-db>                      Add the entries of a file to the TLS clients that `TlsClientNameFilter`
                                                        knows by name. One entry per line: `ja4;name;platform;version`,
                                                        platform and version are optional, a line that starts with # is a
@@ -267,7 +268,7 @@ each client in the capture:
 
 ```bash
 fluxzy start --mirror-fingerprint --collect-fingerprint -o capture.fxzy
-fluxzy dissect capture.fxzy -f "{client-ja4} {url}"
+fluxzy dissect capture.fxzy -f "{client-ja4} {client-h2-fingerprint} {url}"
 ```
 
 What the client offers and fluxzy cannot negotiate is left out by default, so a handshake never fails because
@@ -280,6 +281,11 @@ frames, the same first stream, and requests with the pseudo-headers in the order
 priority its first request carried. HTTP/2 is then offered to clients without `--serve-h2`. fluxzy cannot
 honour server push and frames above 128 KB: by default push is announced as disabled and the frame size is
 lowered, and `--mirror-policy exact` announces what the client did.
+
+`H2ClientFingerprintFilter` selects exchanges on the HTTP/2 fingerprint of the client, written as
+`SETTINGS|WINDOW_UPDATE|PRIORITY|pseudo-header order`, for instance
+`1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p`. Like the mirror, a rule that holds it makes fluxzy offer
+HTTP/2 to clients, and the fingerprint is kept in the capture.
 
 `TlsClientFingerprintFilter` selects exchanges on the JA4 and `TlsClientNameFilter` on the name of a known
 client. `--tls-client-db` adds your own clients to the ones shipped with fluxzy, one `ja4;name;platform;version`

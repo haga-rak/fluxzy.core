@@ -70,7 +70,7 @@ namespace Fluxzy.Core
             // ALPN list here. H/2 availability is therefore controlled by the global
             // --serve-h2 (FluxzySetting.ServeH2) option, and by the rules that read the HTTP/2
             // fingerprint of the client, which can only be read from a client that speaks HTTP/2.
-            var serveH2 = _serveH2 || _clientH2FingerprintCollector.Enabled;
+            var serveH2 = _serveH2 || _clientH2FingerprintCollector.OffersH2;
             var sslProtocols = SslProtocols.None;
 
             if (serveH2) {

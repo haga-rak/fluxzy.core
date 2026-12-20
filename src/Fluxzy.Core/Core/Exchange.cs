@@ -278,6 +278,9 @@ namespace Fluxzy.Core
         /// <inheritdoc />
         public string? ClientJa4 => Context?.ClientHello?.Ja4;
 
+        /// <inheritdoc />
+        public string? ClientH2Fingerprint => Context?.ClientH2Fingerprint?.AkamaiText;
+
         /// <summary>
         ///     Information about the local process that initiated this exchange.
         ///     Null if process tracking is disabled or the connection is not from localhost.

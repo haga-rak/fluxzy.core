@@ -639,6 +639,7 @@ namespace Fluxzy
         ///     Collect the TLS fingerprint of every client, even when no rule reads it, so that
         ///     each exchange is archived with the JA4 of its client. Off by default: the
         ///     fingerprint is then only collected while a rule reads it.
+        ///     The HTTP/2 fingerprint of a client that speaks HTTP/2 to fluxzy is archived as well.
         /// </summary>
         public FluxzySetting SetCollectTlsClientFingerprint(bool value)
         {

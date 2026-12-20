@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using Fluxzy.Clients.H2;
 using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules.Filters;
 
@@ -10,7 +11,8 @@ namespace Fluxzy.Validators
     /// <summary>
     ///     Warns about the filters on the TLS fingerprint of the client that can select
     ///     nothing: a name that no known client has, typically misspelled, and a fingerprint to
-    ///     match exactly that is not a JA4.
+    ///     match exactly that is not a JA4. The same for the filter on the HTTP/2 fingerprint,
+    ///     when what it has to match exactly is not a fingerprint as fluxzy writes it.
     /// </summary>
     internal class TlsClientFilterValidator : ISettingAnalyzer
     {
@@ -21,6 +23,7 @@ namespace Fluxzy.Validators
                     var message = filter switch {
                         TlsClientNameFilter nameFilter => Check(nameFilter, setting.TlsClientDatabase),
                         TlsClientFingerprintFilter fingerprintFilter => Check(fingerprintFilter),
+                        H2ClientFingerprintFilter h2Filter => Check(h2Filter),
                         _ => null
                     };
 
@@ -61,6 +64,22 @@ namespace Fluxzy.Validators
                 return null;
 
             return $"`{filter.Pattern}` is not a JA4 fingerprint ({nameof(TlsClientFingerprintFilter)}, " +
+                   $"{filter.Operation}): the filter selects no exchange";
+        }
+
+        private static string? Check(H2ClientFingerprintFilter filter)
+        {
+            if (filter.Operation != StringSelectorOperation.Exact || !IsLiteral(filter.Pattern))
+                return null;
+
+            // What the filter compares with is the text fluxzy writes: `;` between the settings.
+            if (H2Fingerprint.TryParse(filter.Pattern, out var fingerprint)
+                && string.Equals(fingerprint.AkamaiText, filter.Pattern,
+                    filter.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return $"`{filter.Pattern}` is not an HTTP/2 fingerprint as fluxzy writes it, like " +
+                   $"`{H2Fingerprint.Default.AkamaiText}` ({nameof(H2ClientFingerprintFilter)}, " +
                    $"{filter.Operation}): the filter selects no exchange";
         }
 

@@ -732,7 +732,8 @@ namespace Fluxzy.Cli.Commands
             var option = new Option<bool>(
                 "--collect-fingerprint",
                 "Read the TLS fingerprint of every client, so that each captured exchange holds the JA4 of " +
-                "its client (`clientJa4`). Without it, the fingerprint is read only when a rule uses it");
+                "its client (`clientJa4`), and its HTTP/2 fingerprint (`clientH2Fingerprint`) when the client " +
+                "speaks HTTP/2 to fluxzy. Without it, a fingerprint is read only when a rule uses it");
 
             option.SetDefaultValue(false);
             option.Arity = ArgumentArity.Zero;
