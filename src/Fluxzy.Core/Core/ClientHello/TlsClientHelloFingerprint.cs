@@ -114,6 +114,11 @@ namespace Fluxzy.Core.ClientHello
         /// </summary>
         public string Ja4 => _ja4 ??= ClientHelloFingerprintFormatter.BuildJa4(this);
 
+        /// <summary>
+        ///     The last answer of a <see cref="TlsClientDatabase" /> about this fingerprint.
+        /// </summary>
+        internal TlsClientLookup? ClientLookup { get; set; }
+
         public bool HasExtension(ushort type)
         {
             return _extensions.AsSpan().IndexOf(type) >= 0;
