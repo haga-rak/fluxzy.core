@@ -15,7 +15,13 @@ t13d1516h2_8daaf6152771_02713d6af862;Chrome;Windows;131
 t13d1516h2_8daaf6152771_02713d6af862;Chrome;Android;131
 t13d1516h2_8daaf6152771_02713d6af862;Edge;Windows;131
 t13d1516h2_8daaf6152771_d8a2da3f94cd;Chrome;Windows;139
+
+# Chrome for Testing 158 has three fingerprints. Started as it is, it sends one
+# extension more (4832) than with its field trials turned off, which is what
+# Playwright does. Its headless shell sends neither this extension nor trust anchors.
+t13d1518h2_8daaf6152771_4980c97edce0;Chrome;Linux;158
 t13d1517h2_8daaf6152771_cb7bf5808d99;Chrome;Linux;158
+t13d1516h2_8daaf6152771_806a8c22fdea;Chrome;Linux;158 (headless shell)
 
 # Firefox
 t13d1716h2_5b57614c22b0_eeeea6562960;Firefox;Windows;133

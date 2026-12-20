@@ -289,6 +289,23 @@ namespace Fluxzy.Tests.UnitTests.ClientHello
             Assert.Contains(name, answer.Names);
         }
 
+        /// <summary>
+        ///     One browser version, three ClientHello: started as it is, with its field trials
+        ///     turned off, and its headless shell. The values are the ones a third-party
+        ///     service gave for each.
+        /// </summary>
+        [Theory]
+        [InlineData("t13d1518h2_8daaf6152771_4980c97edce0", "Chrome Linux 158")]
+        [InlineData("t13d1517h2_8daaf6152771_cb7bf5808d99", "Chrome Linux 158")]
+        [InlineData("t13d1516h2_8daaf6152771_806a8c22fdea", "Chrome Linux 158 (headless shell)")]
+        public void BuiltIn_Names_Each_ClientHello_Of_Chrome_158(string ja4, string label)
+        {
+            var entry = Assert.Single(TlsClientDatabase.BuiltIn.Find(ja4));
+
+            Assert.Equal("Chrome", entry.Name);
+            Assert.Equal(label, entry.Label);
+        }
+
         [Fact]
         public void BuiltIn_Gives_Both_Clients_That_Share_The_Fingerprint_Of_OpenSSL()
         {
