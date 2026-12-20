@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Fluxzy.Clients.Ssl;
 using Fluxzy.Clients.Ssl.Mirror;
 using Fluxzy.Core;
 using Fluxzy.Core.Breakpoints;
@@ -29,7 +30,7 @@ namespace Fluxzy.Rules.Actions
         "The action takes no parameter: the filter of the rule selects the clients that are mirrored. " +
         "It has no effect on an exchange sent to the remote without TLS. " +
         "HTTP/2 settings are not mirrored.")]
-    public class MirrorClientFingerprintAction : Action, IClientHelloConsumer
+    public class MirrorClientFingerprintAction : Action, IClientHelloConsumer, ITlsFingerprintAction
     {
         public override FilterScope ActionScope => FilterScope.RequestHeaderReceivedFromClient;
 
