@@ -38,6 +38,8 @@ namespace Fluxzy.Core.ClientHello
         public const ushort Padding = 21;
         public const ushort ExtendedMasterSecret = 23;
         public const ushort CompressCertificate = 27;
+        public const ushort RecordSizeLimit = 28;
+        public const ushort DelegatedCredential = 34;
         public const ushort SessionTicket = 35;
         public const ushort PreSharedKey = 41;
         public const ushort EarlyData = 42;

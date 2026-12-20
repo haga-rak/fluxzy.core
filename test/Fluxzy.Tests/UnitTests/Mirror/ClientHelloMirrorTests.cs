@@ -145,10 +145,10 @@ namespace Fluxzy.Tests.UnitTests.Mirror
                 MissingCipherSuites = { 0xC030 },
                 MissingSignatureSchemes = { 0x0804 },
                 MissingGroups = { 0x11EC },
-                Extensions = { [34] = TlsExtensionSupport.Unsupported }
+                Extensions = { [49] = TlsExtensionSupport.Unsupported }
             };
 
-            var mirror = Mirror(Browser(Extension(34, 0x00, 0x02, 0x04, 0x03)), engine);
+            var mirror = Mirror(Browser(Extension(49)), engine);
 
             Assert.True(mirror.IsAvailable);
             Assert.False(mirror.KeepsFingerprint);
@@ -159,10 +159,10 @@ namespace Fluxzy.Tests.UnitTests.Mirror
             Assert.Equal(new ushort[] { 0x0403, 0x0401 }, mirror.SignatureAlgorithms);
             Assert.Equal(new ushort[] { Grease, 0x001D, 0x0017 }, mirror.SupportedGroups);
             Assert.Equal(new ushort[] { Grease, 0x001D }, mirror.KeyShareGroups);
-            Assert.DoesNotContain((ushort) 34, ExtensionTypes(mirror));
+            Assert.DoesNotContain((ushort) 49, ExtensionTypes(mirror));
 
             Assert.Equal(
-                new[] { "cipher suite 0xC030", "signature algorithm 0x0804", "extension 34 (delegated_credential)" },
+                new[] { "cipher suite 0xC030", "signature algorithm 0x0804", "extension 49 (post_handshake_auth)" },
                 mirror.LeftOut);
 
             // A group is not part of JA4.
@@ -180,10 +180,10 @@ namespace Fluxzy.Tests.UnitTests.Mirror
                 MissingCipherSuites = { 0xC030 },
                 MissingSignatureSchemes = { 0x0804 },
                 MissingGroups = { 0x11EC },
-                Extensions = { [34] = TlsExtensionSupport.Unsupported }
+                Extensions = { [49] = TlsExtensionSupport.Unsupported }
             };
 
-            var fingerprint = Browser(Extension(34, 0x00, 0x02, 0x04, 0x03));
+            var fingerprint = Browser(Extension(49));
             var mirror = Mirror(fingerprint, engine, true);
 
             Assert.True(mirror.KeepsFingerprint);
@@ -193,12 +193,12 @@ namespace Fluxzy.Tests.UnitTests.Mirror
             Assert.Equal(fingerprint.SignatureAlgorithms.ToArray(), mirror.SignatureAlgorithms);
             Assert.Equal(fingerprint.SupportedGroups.ToArray(), mirror.SupportedGroups);
             Assert.Equal(fingerprint.Extensions.ToArray(), ExtensionTypes(mirror));
-            Assert.Equal(new byte[] { 0x00, 0x02, 0x04, 0x03 }, mirror.Extensions.First(e => e.Type == 34).Payload);
+            Assert.Empty(mirror.Extensions.First(e => e.Type == 49).Payload!);
 
             Assert.Equal(
                 new[] {
                     "cipher suite 0xC030", "group 0x11EC", "signature algorithm 0x0804",
-                    "extension 34 (delegated_credential)"
+                    "extension 49 (post_handshake_auth)"
                 },
                 mirror.Unsupported);
 
@@ -407,6 +407,88 @@ namespace Fluxzy.Tests.UnitTests.Mirror
             Assert.True(mirror.IsExact);
         }
 
+        [Theory]
+        [InlineData(new ushort[0], new byte[] { 0, 6, 4, 3, 5, 3, 2, 3 }, null)]
+        [InlineData(new ushort[] { 0x0203 }, new byte[] { 0, 4, 4, 3, 5, 3 }, "is sent without signature algorithm 0x0203")]
+        [InlineData(new ushort[] { 0x0403, 0x0203 }, new byte[] { 0, 2, 5, 3 },
+            "is sent without signature algorithm 0x0403, 0x0203")]
+        public void BestEffort_Keeps_The_Delegated_Credential_Schemes_The_Engine_Verifies(
+            ushort[] missingSchemes, byte[] expectedPayload, string? expectedNote)
+        {
+            var engine = new FakeTlsEngine();
+
+            engine.MissingSignatureSchemes.UnionWith(missingSchemes);
+
+            var mirror = Mirror(Browser(Extension(34, 0, 6, 4, 3, 5, 3, 2, 3)), engine);
+
+            Assert.Equal(expectedPayload, mirror.Extensions.Single(e => e.Type == 34).Payload);
+
+            if (expectedNote == null) {
+                Assert.Empty(mirror.Adjusted);
+
+                return;
+            }
+
+            Assert.Equal(new[] { "extension 34 (delegated_credential) " + expectedNote }, mirror.Adjusted);
+        }
+
+        [Fact]
+        public void BestEffort_Drops_Delegated_Credential_When_The_Engine_Verifies_None_Of_Its_Schemes()
+        {
+            var engine = new FakeTlsEngine { MissingSignatureSchemes = { 0x0807 } };
+            var mirror = Mirror(Browser(Extension(34, 0, 2, 8, 7)), engine);
+
+            Assert.DoesNotContain((ushort) 34, ExtensionTypes(mirror));
+            Assert.Equal(new[] { "extension 34 (delegated_credential)" }, mirror.LeftOut);
+        }
+
+        [Fact]
+        public void Exact_Replays_Delegated_Credential_As_It_Is()
+        {
+            var engine = new FakeTlsEngine { MissingSignatureSchemes = { 0x0807 } };
+            var mirror = Mirror(Browser(Extension(34, 0, 4, 5, 3, 8, 7)), engine, true);
+
+            Assert.Equal(new byte[] { 0, 4, 5, 3, 8, 7 }, mirror.Extensions.Single(e => e.Type == 34).Payload);
+            Assert.Equal(new[] { "delegated credential signature algorithm 0x0807" }, mirror.Unsupported);
+            Assert.True(mirror.IsExact);
+        }
+
+        [Theory]
+        [InlineData(new byte[] { 0, 0 })]
+        [InlineData(new byte[] { 0, 3, 4, 3, 5 })]
+        [InlineData(new byte[] { 0, 4, 4, 3 })]
+        public void A_Malformed_Delegated_Credential_Is_Left_Out_Unless_The_Mirror_Is_Exact(byte[] payload)
+        {
+            var fingerprint = Browser(Extension(34, payload));
+
+            var bestEffort = Mirror(fingerprint);
+            var exact = Mirror(fingerprint, exact: true);
+
+            Assert.DoesNotContain((ushort) 34, ExtensionTypes(bestEffort));
+            Assert.Equal(new[] { "extension 34 (delegated_credential), malformed" }, bestEffort.LeftOut);
+
+            Assert.Equal(payload, exact.Extensions.Single(e => e.Type == 34).Payload);
+            Assert.Equal(new[] { "extension 34 (delegated_credential), malformed" }, exact.Unsupported);
+        }
+
+        /// <summary>
+        ///     What the mirror relies on from the engine of fluxzy. An engine that loses one of
+        ///     these makes best effort leave it out, which changes the JA4 of Firefox.
+        /// </summary>
+        [Fact]
+        public void The_Engine_Of_Fluxzy_Honours_What_Browsers_Offer()
+        {
+            var engine = BouncyCastleCapabilities.Instance;
+
+            Assert.Equal(TlsExtensionSupport.Supported, engine.GetExtensionSupport(28));
+            Assert.Equal(TlsExtensionSupport.Supported, engine.GetExtensionSupport(34));
+            Assert.Equal(TlsExtensionSupport.Unsupported, engine.GetExtensionSupport(49));
+
+            // brotli and zlib: zstd needs a decoder fluxzy does not bring.
+            Assert.Contains((ushort) 1, engine.CertificateCompressionAlgorithms);
+            Assert.Contains((ushort) 2, engine.CertificateCompressionAlgorithms);
+        }
+
         [Fact]
         public void Trust_Anchors_Are_Emptied_Unless_The_Mirror_Is_Exact()
         {
@@ -454,7 +536,7 @@ namespace Fluxzy.Tests.UnitTests.Mirror
         [Fact]
         public void A_Fingerprint_Has_One_Mirror_Per_Policy()
         {
-            var fingerprint = Browser(Extension(34, 0x00, 0x02, 0x04, 0x03));
+            var fingerprint = Browser(Extension(49));
 
             var bestEffort = ClientHelloMirror.For(fingerprint, FingerprintMirrorPolicy.BestEffort);
             var exact = ClientHelloMirror.For(fingerprint, FingerprintMirrorPolicy.Exact);
@@ -463,8 +545,8 @@ namespace Fluxzy.Tests.UnitTests.Mirror
             Assert.Same(exact, ClientHelloMirror.For(fingerprint, FingerprintMirrorPolicy.Exact));
             Assert.NotSame(bestEffort, exact);
 
-            Assert.False(bestEffort.HasExtension(34));
-            Assert.True(exact.HasExtension(34));
+            Assert.False(bestEffort.HasExtension(49));
+            Assert.True(exact.HasExtension(49));
         }
 
         [Fact]
@@ -500,37 +582,28 @@ namespace Fluxzy.Tests.UnitTests.Mirror
             { "node-tls", Array.Empty<string>(), Array.Empty<string>() },
             {
                 "firefox",
-                new[] { "extension 34 (delegated_credential)", "extension 28 (record_size_limit)" },
-                new[] { "extension 27 (compress_certificate) is sent without algorithm 1, 3" }
+                Array.Empty<string>(),
+                new[] { "extension 27 (compress_certificate) is sent without algorithm 3" }
             },
             {
                 "gnutls-cli",
-                new[] { "extension 28 (record_size_limit)" },
+                Array.Empty<string>(),
                 new[] { "group 0x11EB is not offered", "group 0x11ED is not offered" }
             },
             {
                 "curl-openssl",
                 new[] { "extension 49 (post_handshake_auth)" },
-                new[] {
-                    "group 0x11EB is not offered", "group 0x11ED is not offered",
-                    "extension 27 (compress_certificate) is sent with algorithm 2 instead of 1"
-                }
+                new[] { "group 0x11EB is not offered", "group 0x11ED is not offered" }
             },
             {
                 "openssl-s-client",
                 Array.Empty<string>(),
-                new[] {
-                    "group 0x11EB is not offered", "group 0x11ED is not offered",
-                    "extension 27 (compress_certificate) is sent with algorithm 2 instead of 1"
-                }
+                new[] { "group 0x11EB is not offered", "group 0x11ED is not offered" }
             },
             {
                 "python-ssl",
                 Array.Empty<string>(),
-                new[] {
-                    "group 0x11EB is not offered", "group 0x11ED is not offered",
-                    "extension 27 (compress_certificate) is sent with algorithm 2 instead of 1"
-                }
+                new[] { "group 0x11EB is not offered", "group 0x11ED is not offered" }
             }
         };
 

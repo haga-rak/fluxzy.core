@@ -549,6 +549,12 @@ namespace Fluxzy.Clients.Ssl.Mirror
 
                         break;
 
+                    case TlsExtensionSupport.Supported when type == TlsExtensionTypes.DelegatedCredential:
+                        if (!TryReadDelegatedCredential(name, ref bytes))
+                            return false;
+
+                        break;
+
                     case TlsExtensionSupport.Supported when type == TlsExtensionTypes.TrustAnchors:
                         ReadTrustAnchors(name, ref bytes);
 
@@ -650,6 +656,64 @@ namespace Fluxzy.Clients.Ssl.Mirror
             }
 
             /// <summary>
+            ///     The client lists the signature schemes it accepts from the key of a delegated
+            ///     credential, and the server signs the handshake with one of them. In best
+            ///     effort, the list keeps the schemes the engine can verify.
+            /// </summary>
+            private bool TryReadDelegatedCredential(string name, ref byte[] payload)
+            {
+                var reader = new TlsVectorReader(payload);
+
+                if (!reader.TryReadVector16(out var schemes) || schemes.IsEmpty || schemes.Length % 2 != 0) {
+                    if (Exact) {
+                        Unsupported.Add($"{name}, malformed");
+
+                        return true;
+                    }
+
+                    LeftOut.Add($"{name}, malformed");
+
+                    return false;
+                }
+
+                var kept = new List<byte>(schemes.Length);
+                var dropped = new List<string>();
+
+                for (var i = 0; i < schemes.Length; i += 2) {
+                    var scheme = BinaryPrimitives.ReadUInt16BigEndian(schemes.Slice(i));
+
+                    if (_capabilities.SupportsSignatureScheme(scheme)) {
+                        kept.Add(schemes[i]);
+                        kept.Add(schemes[i + 1]);
+
+                        continue;
+                    }
+
+                    dropped.Add($"0x{scheme:X4}");
+                }
+
+                if (dropped.Count == 0)
+                    return true;
+
+                if (Exact) {
+                    Unsupported.Add($"delegated credential signature algorithm {string.Join(", ", dropped)}");
+
+                    return true;
+                }
+
+                if (kept.Count == 0) {
+                    LeftOut.Add(name);
+
+                    return false;
+                }
+
+                payload = WriteVector16(kept.ToArray());
+                Adjusted.Add($"{name} is sent without signature algorithm {string.Join(", ", dropped)}");
+
+                return true;
+            }
+
+            /// <summary>
             ///     Returns the values to offer. One the engine does not support is offered when
             ///     the mirror is exact, and described in <paramref name="notOffered" /> otherwise.
             /// </summary>
@@ -695,6 +759,16 @@ namespace Fluxzy.Clients.Ssl.Mirror
             return result;
         }
 
+        private static byte[] WriteVector16(ReadOnlySpan<byte> content)
+        {
+            var result = new byte[2 + content.Length];
+
+            BinaryPrimitives.WriteUInt16BigEndian(result, (ushort) content.Length);
+            content.CopyTo(result.AsSpan(2));
+
+            return result;
+        }
+
         private static byte[] WriteVersionList(ushort[] versions)
         {
             var result = new byte[1 + versions.Length * 2];
@@ -718,8 +792,8 @@ namespace Fluxzy.Clients.Ssl.Mirror
                 18 => "signed_certificate_timestamp",
                 22 => "encrypt_then_mac",
                 TlsExtensionTypes.CompressCertificate => "compress_certificate",
-                28 => "record_size_limit",
-                34 => "delegated_credential",
+                TlsExtensionTypes.RecordSizeLimit => "record_size_limit",
+                TlsExtensionTypes.DelegatedCredential => "delegated_credential",
                 45 => "psk_key_exchange_modes",
                 49 => "post_handshake_auth",
                 50 => "signature_algorithms_cert",

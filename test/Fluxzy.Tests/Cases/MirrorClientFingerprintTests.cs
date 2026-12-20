@@ -71,6 +71,8 @@ namespace Fluxzy.Tests.Cases
         [InlineData("node-tls", "HTTP/1.1")]
         [InlineData("curl-tls12-http11", "HTTP/1.1")]
         [InlineData("python-ssl", "HTTP/1.1")]
+        [InlineData("firefox", "HTTP/2")]
+        [InlineData("gnutls-cli", "HTTP/1.1")]
         public async Task The_Remote_Sees_The_Ja4_Of_The_Client(string name, string upstreamProtocol)
         {
             await using var setup = await UpstreamHelloSetup.Start(HttpProtocols.Http1AndHttp2, MirrorEveryClient);
@@ -191,16 +193,16 @@ namespace Fluxzy.Tests.Cases
         {
             await using var setup = await UpstreamHelloSetup.Start(HttpProtocols.Http1AndHttp2, MirrorEveryClient);
 
-            var firefox = Capture("firefox");
-            var (response, seen) = await Get(setup, ClientOf("firefox"));
+            var curl = Capture("curl-openssl");
+            var (response, seen) = await Get(setup, ClientOf("curl-openssl"));
 
-            // The proxy did read the ClientHello of Firefox, delegated_credential included.
-            Assert.Equal(firefox.Ja4, response.Headers[ClientJa4Header]);
+            // The proxy did read the ClientHello of curl, post_handshake_auth included.
+            Assert.Equal(curl.Ja4, response.Headers[ClientJa4Header]);
+            Assert.Contains("49", curl.Ja3.Split(',')[2].Split('-'));
 
-            Assert.NotEqual(firefox.Ja4, seen.Ja4);
-            Assert.Equal(firefox.Ja3.Split(',')[1], seen.Ciphers);
-            Assert.DoesNotContain("34", seen.Ja3.Split(',')[2].Split('-'));
-            Assert.DoesNotContain("28", seen.Ja3.Split(',')[2].Split('-'));
+            Assert.NotEqual(curl.Ja4, seen.Ja4);
+            Assert.Equal(curl.Ja3.Split(',')[1], seen.Ciphers);
+            Assert.DoesNotContain("49", seen.Ja3.Split(',')[2].Split('-'));
         }
 
         [Theory]

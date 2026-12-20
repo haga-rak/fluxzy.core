@@ -54,14 +54,14 @@ namespace Fluxzy.Tests.UnitTests.Mirror
             var setting = FluxzySetting.CreateLocalRandomPort()
                                        .SetFingerprintMirrorPolicy(FingerprintMirrorPolicy.Exact);
 
-            var context = Context("firefox", setting);
+            var context = Context("curl-openssl", setting);
 
             await Run(new MirrorClientFingerprintAction(), context);
 
             var mirror = context.AdvancedTlsSettings.ClientHelloMirror!;
 
             Assert.Same(ClientHelloMirror.For(context.ClientHello, FingerprintMirrorPolicy.Exact), mirror);
-            Assert.True(mirror.HasExtension(34));
+            Assert.True(mirror.HasExtension(49));
         }
 
         [Fact]

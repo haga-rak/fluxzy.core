@@ -30,6 +30,8 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
             18, // signed_certificate_timestamp
             22, // encrypt_then_mac
             27, // compress_certificate
+            28, // record_size_limit: what is sent fits the limit of the server
+            34, // delegated_credential: the credential is verified, then the handshake with its key
             45, // psk_key_exchange_modes
             50, // signature_algorithms_cert
             (ushort) ConstBuffers.ExtensionTypeAlps,
@@ -47,8 +49,6 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
             15, // heartbeat: heartbeat requests are not answered
             19, // client_certificate_type
             20, // server_certificate_type
-            28, // record_size_limit: the limit of the server is not applied to what is sent
-            34, // delegated_credential: the credential is not verified
             49, // post_handshake_auth: a certificate request after the handshake is refused
             13172, // next_protocol_negotiation: the client owes the server one more message
             30032 // channel_id: same
