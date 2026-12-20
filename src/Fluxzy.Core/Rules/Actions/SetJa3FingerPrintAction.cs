@@ -13,7 +13,7 @@ namespace Fluxzy.Rules.Actions
     /// Set a JA3 fingerprint of ongoing connection. 
     /// </summary>
     [ActionMetadata("Set a JA3 fingerprint of ongoing connection.")]
-    public class SetJa3FingerPrintAction : Action
+    public class SetJa3FingerPrintAction : Action, ITlsFingerprintAction
     {
         [JsonIgnore]
         [YamlIgnore]

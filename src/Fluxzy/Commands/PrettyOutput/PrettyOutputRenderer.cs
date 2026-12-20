@@ -5,9 +5,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fluxzy.Clients.Ssl;
 using Fluxzy.Writers;
 using Spectre.Console;
 using Spectre.Console.Rendering;
+using Rule = Fluxzy.Rules.Rule;
 
 namespace Fluxzy.Cli.Commands.PrettyOutput
 {
@@ -24,6 +26,10 @@ namespace Fluxzy.Cli.Commands.PrettyOutput
         private readonly CancellationToken _externalToken;
         private readonly CancellationTokenSource _internalCts;
         private readonly IAnsiConsole _console;
+
+        private Proxy? _proxy;
+        private IReadOnlyCollection<Rule> _rules = Array.Empty<Rule>();
+        private long? _rulesReadAt;
 
         private volatile bool _isPaused;
         private volatile bool _isDisposed;
@@ -89,9 +95,54 @@ namespace Fluxzy.Cli.Commands.PrettyOutput
             if (proxy == null)
                 throw new ArgumentNullException(nameof(proxy));
 
+            _proxy = proxy;
+
             proxy.Writer.ExchangeUpdated += OnExchangeUpdated;
             proxy.Writer.ConnectionUpdated += OnConnectionUpdated;
             proxy.Writer.ErrorUpdated += OnErrorUpdated;
+        }
+
+        /// <summary>
+        /// The TLS engines of the connections to the remote, as markup. Without
+        /// <see cref="FluxzySetting.UseBouncyCastle" />, a connection that an action gives a TLS
+        /// fingerprint to goes through BouncyCastle and the others through the OS engine.
+        /// </summary>
+        internal static string DescribeSslEngine(bool useBouncyCastle, IEnumerable<Rule> rules)
+        {
+            if (useBouncyCastle) {
+                return "[cyan]BouncyCastle[/]";
+            }
+
+            return HasFingerprintRule(rules)
+                ? "[dim]OS Default +[/] [cyan]BouncyCastle[/]"
+                : "[dim]OS Default[/]";
+        }
+
+        private static bool HasFingerprintRule(IEnumerable<Rule> rules)
+        {
+            return rules.Any(r => r.Action is ITlsFingerprintAction);
+        }
+
+        /// <summary>
+        /// The rules that tell which TLS engines are in use. The rules of a running proxy can
+        /// change: they are read again once a second, not at each frame.
+        /// </summary>
+        private IEnumerable<Rule> ReadRulesForSslEngine()
+        {
+            var now = Environment.TickCount64;
+
+            if (_rulesReadAt == null || now - _rulesReadAt >= 1000) {
+                _rulesReadAt = now;
+
+                try {
+                    _rules = _proxy?.GetActiveRules() ?? _setting.AlterationRules;
+                }
+                catch (InvalidOperationException) {
+                    // The proxy is stopping: what was read last stays
+                }
+            }
+
+            return _rules;
         }
 
         /// <summary>
@@ -357,7 +408,7 @@ namespace Fluxzy.Cli.Commands.PrettyOutput
             );
 
             // Row 2: Configuration
-            var sslEngine = _setting.UseBouncyCastle ? "[cyan]BouncyCastle[/]" : "[dim]OS Default[/]";
+            var sslEngine = DescribeSslEngine(_setting.UseBouncyCastle, ReadRulesForSslEngine());
             var pcapStatus = _setting.CaptureRawPacket ? "[green]ON[/]" : "[dim]OFF[/]";
             var outputDir = _setting.ArchivingPolicy.Directory != null
                 ? TruncateString(_setting.ArchivingPolicy.Directory, 40)
