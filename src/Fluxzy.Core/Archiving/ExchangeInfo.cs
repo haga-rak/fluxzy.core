@@ -57,6 +57,7 @@ namespace Fluxzy
             ProcessInfo = exchange.ProcessInfo;
             RequestTrailers = exchange.Request.Trailers?.Select(h => (HeaderFieldInfo) h).ToList();
             ResponseTrailers = exchange.Response?.Trailers?.Select(h => (HeaderFieldInfo) h).ToList();
+            ClientJa4 = exchange.ClientJa4;
         }
 
         /// <summary>
@@ -88,7 +89,7 @@ namespace Fluxzy
             string egressIp, bool pending, string? comment, HashSet<Tag>? tags,
             bool isWebSocket, List<WsMessage> webSocketMessages,
             Agent? agent, List<ClientError> clientErrors, string knownAuthority, int knownPort, bool secure,
-            ProcessInfo? processInfo = null)
+            ProcessInfo? processInfo = null, string? clientJa4 = null)
         {
             Id = id;
             ConnectionId = connectionId;
@@ -108,6 +109,7 @@ namespace Fluxzy
             KnownPort = knownPort;
             Secure = secure;
             ProcessInfo = processInfo;
+            ClientJa4 = clientJa4;
         }
 
         /// <summary>
@@ -311,6 +313,10 @@ namespace Fluxzy
         /// </summary>
         [Key(19)]
         public List<HeaderFieldInfo>? ResponseTrailers { get; private set; }
+
+        /// <inheritdoc />
+        [Key(20)]
+        public string? ClientJa4 { get; private set; }
 
         /// <summary>
         /// The string representation of this exchange

@@ -68,6 +68,8 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
 
         public string? EgressIp { get; init; }
 
+        public string? ClientJa4 { get; init; }
+
         public List<string> Tags { get; init; } = new();
 
         public string? Comment { get; init; }
@@ -119,6 +121,7 @@ namespace Fluxzy.Cli.Commands.Dissects.Json
                 TlsVersion = connection?.SslInfo?.SslProtocol.ToString(),
                 Alpn = connection?.SslInfo?.NegotiatedApplicationProtocol,
                 EgressIp = exchange.EgressIp,
+                ClientJa4 = exchange.ClientJa4,
                 Tags = exchange.Tags.Select(t => t.Value).OrderBy(t => t).ToList(),
                 Comment = exchange.Comment,
                 Process = exchange.ProcessInfo == null
