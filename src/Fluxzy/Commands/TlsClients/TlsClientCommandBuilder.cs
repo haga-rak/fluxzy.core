@@ -47,37 +47,6 @@ namespace Fluxzy.Cli.Commands.TlsClients
             return new Option<bool>(new[] { "--json", "-j" }, () => false, description);
         }
 
-        private static void AddDatabaseOptions(Command command)
-        {
-            command.AddOption(StartCommandOptions.CreateTlsClientDatabaseOption());
-            command.AddOption(StartCommandOptions.CreateNoBuiltInTlsClientsOption());
-        }
-
-        /// <summary>
-        /// The database the options of the command ask for. Null when they cannot be
-        /// honoured: the reason is on stderr and the exit code is set.
-        /// </summary>
-        private static TlsClientDatabase? ReadDatabase(InvocationContext context)
-        {
-            var file = context.Value<FileInfo?>("tls-client-db");
-            var noBuiltIn = context.Value<bool>("no-builtin-tls-clients");
-
-            if (file == null) {
-                if (!noBuiltIn) {
-                    return TlsClientDatabase.BuiltIn;
-                }
-
-                return Fail<TlsClientDatabase>(context, "--no-builtin-tls-clients needs --tls-client-db");
-            }
-
-            try {
-                return new TlsClientDatabaseFile(file, !noBuiltIn).Load();
-            }
-            catch (Exception ex) when (TlsClientDatabaseFile.IsLoadError(ex)) {
-                return Fail<TlsClientDatabase>(context, $"Error while reading tls-client-db : {ex.Message}");
-            }
-        }
-
         private static T? Fail<T>(InvocationContext context, string message, int exitCode = 1)
             where T : class
         {
@@ -119,10 +88,10 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
             command.AddOption(searchOption);
             command.AddOption(CreateJsonOption("Output as JSON"));
-            AddDatabaseOptions(command);
+            TlsClientDatabaseFile.AddOptions(command);
 
             command.SetHandler(context => {
-                var database = ReadDatabase(context);
+                var database = TlsClientDatabaseFile.FromOptions(context);
 
                 if (database == null) {
                     return;
@@ -159,10 +128,10 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
             command.AddArgument(ja4Argument);
             command.AddOption(CreateJsonOption("Output as JSON"));
-            AddDatabaseOptions(command);
+            TlsClientDatabaseFile.AddOptions(command);
 
             command.SetHandler(context => {
-                var database = ReadDatabase(context);
+                var database = TlsClientDatabaseFile.FromOptions(context);
 
                 if (database == null) {
                     return;
@@ -230,10 +199,10 @@ namespace Fluxzy.Cli.Commands.TlsClients
             command.AddOption(unknownOption);
             command.AddOption(suggestOption);
             command.AddOption(CreateJsonOption("Output as JSON"));
-            AddDatabaseOptions(command);
+            TlsClientDatabaseFile.AddOptions(command);
 
             command.SetHandler(context => {
-                var database = ReadDatabase(context);
+                var database = TlsClientDatabaseFile.FromOptions(context);
 
                 if (database == null) {
                     return;
@@ -402,10 +371,10 @@ namespace Fluxzy.Cli.Commands.TlsClients
             command.AddOption(countOption);
             command.AddOption(StartCommandOptions.CreateTimeoutOption());
             command.AddOption(CreateJsonOption("Print one JSON object per fingerprint (newline delimited)"));
-            AddDatabaseOptions(command);
+            TlsClientDatabaseFile.AddOptions(command);
 
             command.SetHandler(async context => {
-                var database = ReadDatabase(context);
+                var database = TlsClientDatabaseFile.FromOptions(context);
 
                 if (database == null) {
                     return;

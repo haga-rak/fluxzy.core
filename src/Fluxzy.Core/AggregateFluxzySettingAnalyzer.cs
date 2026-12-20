@@ -14,7 +14,8 @@ namespace Fluxzy
             new RuleCountValidator(),
             new SkipSslEnableValidator(),
             new OutOfScopeValidator(),
-            new ActionValidator()
+            new ActionValidator(),
+            new TlsClientFilterValidator()
         };
 
         public IEnumerable<ValidationResult> Validate(FluxzySetting setting)
