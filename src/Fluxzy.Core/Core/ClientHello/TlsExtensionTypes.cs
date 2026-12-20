@@ -36,12 +36,17 @@ namespace Fluxzy.Core.ClientHello
         public const ushort SignatureAlgorithms = 13;
         public const ushort ApplicationLayerProtocolNegotiation = 16;
         public const ushort Padding = 21;
+        public const ushort ExtendedMasterSecret = 23;
+        public const ushort CompressCertificate = 27;
         public const ushort SessionTicket = 35;
         public const ushort PreSharedKey = 41;
+        public const ushort EarlyData = 42;
         public const ushort SupportedVersions = 43;
         public const ushort Cookie = 44;
         public const ushort KeyShare = 51;
+        public const ushort TrustAnchors = 0xCA34;
         public const ushort EncryptedClientHello = 0xFE0D;
+        public const ushort RenegotiationInfo = 0xFF01;
 
         /// <summary>
         ///     Largest payload kept for an extension the parser does not decode. A larger one is
