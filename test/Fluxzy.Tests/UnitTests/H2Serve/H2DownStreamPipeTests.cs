@@ -776,5 +776,66 @@ namespace Fluxzy.Tests.UnitTests.H2Serve
             await body.CopyToAsync(destination, ctx.Token);
             return System.Text.Encoding.ASCII.GetString(destination.ToArray());
         }
+
+        /// <summary>
+        ///     A client may announce SETTINGS_ENABLE_PUSH with 0 or 1 (RFC 9113, 6.5.2): only a
+        ///     server must not send 1. The connection goes on and the next request is read.
+        /// </summary>
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        public async Task ClientSettings_EnablePush_ZeroOrOne_IsAccepted(int value)
+        {
+            await using var ctx = await H2TestContext.Create();
+
+            await ctx.ReadNextFrame(); // SETTINGS
+
+            await ctx.SendSettingsFrame(
+                (SettingIdentifier.SettingsHeaderTableSize, 4096),
+                (SettingIdentifier.SettingsEnablePush, value),
+                (SettingIdentifier.SettingsInitialWindowSize, 65535));
+
+            await ctx.SendSettingsAck();
+
+            var headers = "GET / HTTP/2\r\nHost: localhost\r\n\r\n".AsMemory();
+            await ctx.SendHeadersFrame(1, headers, endStream: true, endHeaders: true);
+
+            using var buffer = Fluxzy.Misc.ResizableBuffers.RsBuffer.Allocate(32768);
+            using var scope = new ExchangeScope();
+
+            var exchange = await ctx.DownStreamPipe.ReadNextExchange(buffer, scope, ctx.Token)
+                                    .AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotNull(exchange);
+            Assert.Equal(1, exchange!.StreamIdentifier);
+        }
+
+        /// <summary>
+        ///     Any other value of SETTINGS_ENABLE_PUSH is a connection error.
+        /// </summary>
+        [Theory]
+        [InlineData(2)]
+        [InlineData(-1)]
+        public async Task ClientSettings_EnablePush_OtherValue_IsAProtocolError(int value)
+        {
+            await using var ctx = await H2TestContext.Create();
+
+            await ctx.ReadNextFrame(); // SETTINGS
+
+            await ctx.SendSettingsFrame((SettingIdentifier.SettingsEnablePush, value));
+
+            H2ErrorCode? errorCode = null;
+
+            for (var i = 0; i < 10 && errorCode == null; i++) {
+                var frame = await ctx.ReadNextFrame();
+
+                if (frame.BodyType == H2FrameType.Goaway) {
+                    frame.GetGoAwayFrame().Read(out var code, out _);
+                    errorCode = code;
+                }
+            }
+
+            Assert.Equal(H2ErrorCode.ProtocolError, errorCode);
+        }
     }
 }
