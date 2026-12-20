@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.CommandLine.IO;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Rules;
 
@@ -17,27 +16,30 @@ namespace Fluxzy.Cli.Commands
     /// </summary>
     internal sealed class RuleFileWatcher : IAsyncDisposable
     {
-        private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(200);
-
         private readonly Proxy _proxy;
         private readonly FileInfo _ruleFile;
+        private readonly Func<IEnumerable<Rule>> _optionRules;
         private readonly IStandardStreamWriter _status;
         private readonly IStandardStreamWriter _diagnostic;
-        private readonly CancellationTokenSource _loopSource = new();
-        private readonly Task _loop;
+        private readonly FileChangeWatcher _watcher;
 
         private string _appliedContent;
 
+        /// <param name="optionRules">
+        /// The rules that come from command line options. They are not in the file, and stay
+        /// ahead of its rules each time it is applied.
+        /// </param>
         public RuleFileWatcher(
-            Proxy proxy, FileInfo ruleFile, string appliedContent,
+            Proxy proxy, FileInfo ruleFile, string appliedContent, Func<IEnumerable<Rule>> optionRules,
             IStandardStreamWriter status, IStandardStreamWriter diagnostic)
         {
             _proxy = proxy;
             _ruleFile = ruleFile;
             _appliedContent = appliedContent;
+            _optionRules = optionRules;
             _status = status;
             _diagnostic = diagnostic;
-            _loop = Task.Run(Loop);
+            _watcher = new FileChangeWatcher(ruleFile, Reload);
         }
 
         /// <summary>
@@ -57,43 +59,6 @@ namespace Fluxzy.Cli.Commands
                 : ruleSet.Rules.SelectMany(s => s.GetAllRules()).ToList();
         }
 
-        private (DateTime LastWrite, long Length)? ReadStamp()
-        {
-            _ruleFile.Refresh();
-
-            return _ruleFile.Exists ? (_ruleFile.LastWriteTimeUtc, _ruleFile.Length) : null;
-        }
-
-        private async Task Loop()
-        {
-            var token = _loopSource.Token;
-            var handledStamp = ReadStamp();
-            var previousStamp = handledStamp;
-
-            try {
-                while (true) {
-                    await Task.Delay(PollInterval, token);
-
-                    var stamp = ReadStamp();
-
-                    // An editor may truncate then write: wait until two readings agree before
-                    // taking the file. A file that is gone keeps the current rules.
-                    var settled = stamp != null && stamp == previousStamp;
-
-                    previousStamp = stamp;
-
-                    if (!settled || stamp == handledStamp) {
-                        continue;
-                    }
-
-                    handledStamp = stamp;
-                    Reload();
-                }
-            }
-            catch (OperationCanceledException) {
-            }
-        }
-
         private void Reload()
         {
             try {
@@ -105,7 +70,7 @@ namespace Fluxzy.Cli.Commands
 
                 var rules = Parse(content);
 
-                _proxy.UpdateRules(rules);
+                _proxy.UpdateRules(_optionRules().Concat(rules));
                 _appliedContent = content;
 
                 _status.WriteLine($"Rules reloaded from {_ruleFile.Name} ({rules.Count} rule(s))");
@@ -116,13 +81,9 @@ namespace Fluxzy.Cli.Commands
             }
         }
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            _loopSource.Cancel();
-
-            await _loop;
-
-            _loopSource.Dispose();
+            return _watcher.DisposeAsync();
         }
     }
 }

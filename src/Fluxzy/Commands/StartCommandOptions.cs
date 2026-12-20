@@ -85,7 +85,8 @@ namespace Fluxzy.Cli.Commands
             var option = new Option<bool>(
                 "--watch-rules",
                 "Apply the rule file again each time it changes, without restarting. " +
-                "A file that is not valid leaves the current rules in place");
+                "A file that is not valid leaves the current rules in place. " +
+                "The file of --tls-client-db is read again the same way");
 
             option.SetDefaultValue(false);
             option.Arity = ArgumentArity.Zero;
@@ -237,7 +238,8 @@ namespace Fluxzy.Cli.Commands
         {
             var option = new Option<bool>(
                 "--bouncy-castle",
-                "Use Bouncy Castle as SSL/TLS provider");
+                "Use Bouncy Castle as SSL/TLS provider for every connection to a remote. Without it, only the " +
+                "connections that present a TLS fingerprint (impersonation, mirror) go through Bouncy Castle");
 
             option.AddAlias("-b");
             option.SetDefaultValue(false);
@@ -622,6 +624,112 @@ namespace Fluxzy.Cli.Commands
                 "--enable-discovery",
                 "Enable mDNS discovery service to announce the proxy on the local network. " +
                 "Allows clients to discover the proxy automatically.");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
+        public static Option CreateMirrorFingerprintOption()
+        {
+            var option = new Option<bool>(
+                "--mirror-fingerprint",
+                "Present the TLS fingerprint of each client to the remote: the connection to the remote is " +
+                "opened with the ClientHello the client sent to fluxzy, so the remote sees the JA3 and JA4 of " +
+                "the client. Same as `MirrorClientFingerprintAction` on every exchange, placed before the " +
+                "rules of the rule file");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
+        public static Option<FingerprintMirrorPolicy> CreateMirrorPolicyOption()
+        {
+            var option = new Option<FingerprintMirrorPolicy>(
+                "--mirror-policy",
+                result => {
+                    var value = result.Tokens.First().Value;
+
+                    if (TryParseMirrorPolicy(value, out var policy)) {
+                        return policy;
+                    }
+
+                    result.ErrorMessage = $"Invalid mirror policy '{value}'. Expected: best-effort or exact.";
+
+                    return FingerprintMirrorPolicy.BestEffort;
+                });
+
+            option.Description =
+                "What a mirrored fingerprint does with what the client offers and fluxzy cannot negotiate. " +
+                "best-effort leaves it out: a handshake never fails because of the mirror, but the JA4 seen " +
+                "by the remote may differ. exact offers it as the client did: the exchange is answered " +
+                "with a 528 when the handshake fails because of it";
+
+            option.ArgumentHelpName = "best-effort|exact";
+            option.AddCompletions("best-effort", "exact");
+            option.SetDefaultValue(FingerprintMirrorPolicy.BestEffort);
+            option.Arity = ArgumentArity.ExactlyOne;
+
+            return option;
+        }
+
+        /// <summary>
+        /// Reads a mirror policy as the command line writes it (best-effort, exact) or as
+        /// a rule file and the settings name it (BestEffort, Exact)
+        /// </summary>
+        internal static bool TryParseMirrorPolicy(string value, out FingerprintMirrorPolicy policy)
+        {
+            var name = value.Replace("-", string.Empty).Replace("_", string.Empty);
+
+            foreach (var candidate in Enum.GetValues<FingerprintMirrorPolicy>()) {
+                if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase)) {
+                    policy = candidate;
+
+                    return true;
+                }
+            }
+
+            policy = default;
+
+            return false;
+        }
+
+        public static Option CreateTlsClientDatabaseOption()
+        {
+            var option = new Option<FileInfo?>(
+                "--tls-client-db",
+                "Add the entries of a file to the TLS clients that `TlsClientNameFilter` knows by name. " +
+                "One entry per line: `ja4;name;platform;version`, platform and version are optional, " +
+                "a line that starts with # is a comment");
+
+            option.Arity = ArgumentArity.ExactlyOne;
+            option.SetDefaultValue(null);
+
+            return option;
+        }
+
+        public static Option CreateNoBuiltInTlsClientsOption()
+        {
+            var option = new Option<bool>(
+                "--no-builtin-tls-clients",
+                "With --tls-client-db, know only the TLS clients of the file, without the ones shipped " +
+                "with fluxzy");
+
+            option.SetDefaultValue(false);
+            option.Arity = ArgumentArity.Zero;
+
+            return option;
+        }
+
+        public static Option CreateCollectFingerprintOption()
+        {
+            var option = new Option<bool>(
+                "--collect-fingerprint",
+                "Read the TLS fingerprint of every client, so that each captured exchange holds the JA4 of " +
+                "its client (`clientJa4`). Without it, the fingerprint is read only when a rule uses it");
 
             option.SetDefaultValue(false);
             option.Arity = ArgumentArity.Zero;
