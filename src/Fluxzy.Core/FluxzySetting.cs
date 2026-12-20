@@ -369,6 +369,15 @@ namespace Fluxzy
         public FingerprintMirrorPolicy FingerprintMirrorPolicy { get; internal set; } =
             FingerprintMirrorPolicy.BestEffort;
 
+        /// <summary>
+        ///     When true, the TLS fingerprint of every client is collected, even when no rule
+        ///     reads it, so that each exchange is archived with the JA4 of its client
+        ///     (<see cref="IExchange.ClientJa4" />). When false, which is the default, the
+        ///     fingerprint is only collected while a rule reads it.
+        /// </summary>
+        [JsonInclude]
+        public bool CollectTlsClientFingerprint { get; internal set; }
+
         internal IEnumerable<Rule> FixedRules()
         {
             if (!DisableAutomaticConnectionAuthPinning) {

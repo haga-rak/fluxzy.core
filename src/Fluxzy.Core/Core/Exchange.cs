@@ -275,6 +275,9 @@ namespace Fluxzy.Core
 
         public Agent? Agent { get; set; }
 
+        /// <inheritdoc />
+        public string? ClientJa4 => Context?.ClientHello?.Ja4;
+
         /// <summary>
         ///     Information about the local process that initiated this exchange.
         ///     Null if process tracking is disabled or the connection is not from localhost.

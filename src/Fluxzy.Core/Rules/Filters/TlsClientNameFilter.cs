@@ -22,7 +22,9 @@ namespace Fluxzy.Rules.Filters
             "the fingerprint matches. The pattern is tested against the name alone, then against " +
             "the name followed by the platform and the version when the database gives them. " +
             "An exchange whose fingerprint is unknown, or that did not come through TLS, " +
-            "is never selected. Use `TlsClientFingerprintFilter` to select on the fingerprint itself."
+            "is never selected. On an archive, the filter names the fingerprint stored with the " +
+            "exchange with the database shipped with fluxzy. " +
+            "Use `TlsClientFingerprintFilter` to select on the fingerprint itself."
     )]
     public class TlsClientNameFilter : StringFilter, IClientHelloConsumer
     {
@@ -66,14 +68,16 @@ namespace Fluxzy.Rules.Filters
         protected override IEnumerable<string> GetMatchInputs(
             ExchangeContext? exchangeContext, IAuthority authority, IExchange? exchange)
         {
+            var database = exchangeContext?.FluxzySetting?.TlsClientDatabase ?? TlsClientDatabase.BuiltIn;
             var fingerprint = exchangeContext?.ClientHello;
 
-            if (fingerprint == null)
-                return Array.Empty<string>();
+            if (fingerprint != null)
+                return database.Find(fingerprint).Names;
 
-            var database = exchangeContext!.FluxzySetting?.TlsClientDatabase ?? TlsClientDatabase.BuiltIn;
+            // An archived exchange comes without its context, with the fingerprint it was stored with.
+            var ja4 = exchange?.ClientJa4;
 
-            return database.Find(fingerprint).Names;
+            return ja4 == null ? Array.Empty<string>() : database.Lookup(ja4).Names;
         }
     }
 }

@@ -2,7 +2,7 @@
 
 ### Description
 
-Select exchanges according to the TLS fingerprint of the client, in the JA4 form: `t13d1516h2_8daaf6152771_02713d6af862`. The fingerprint is computed from the ClientHello the client sends to fluxzy. It does not depend on the order of the ciphers and of the extensions, so it is stable for clients that shuffle them. An exchange that did not come through TLS has no fingerprint and is never selected. The three sections of a JA4 can be matched separately with `StartsWith`, `EndsWith`, `Contains` or `Regex`.
+Select exchanges according to the TLS fingerprint of the client, in the JA4 form: `t13d1516h2_8daaf6152771_02713d6af862`. The fingerprint is computed from the ClientHello the client sends to fluxzy. It does not depend on the order of the ciphers and of the extensions, so it is stable for clients that shuffle them. An exchange that did not come through TLS has no fingerprint and is never selected. On an archive, the filter reads the fingerprint stored with the exchange: it is there when the capture ran with a rule that reads the fingerprint, or with `FluxzySetting.SetCollectTlsClientFingerprint`. The three sections of a JA4 can be matched separately with `StartsWith`, `EndsWith`, `Contains` or `Regex`.
 
 ### Evaluation scope
 

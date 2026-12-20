@@ -25,7 +25,8 @@ namespace Fluxzy.Core.ClientHello
 
         private static readonly Lazy<TlsClientDatabase> BuiltInDatabase = new(ReadBuiltIn);
 
-        private readonly Dictionary<string, TlsClientEntry[]> _byJa4;
+        private readonly Dictionary<string, TlsClientLookup> _byJa4;
+        private readonly TlsClientLookup _unknown;
 
         public TlsClientDatabase(IEnumerable<TlsClientEntry> entries)
         {
@@ -35,7 +36,10 @@ namespace Fluxzy.Core.ClientHello
             Entries = entries.Distinct().ToArray();
 
             _byJa4 = Entries.GroupBy(e => e.Ja4, StringComparer.Ordinal)
-                            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+                            .ToDictionary(g => g.Key, g => new TlsClientLookup(this, g.ToArray()),
+                                StringComparer.Ordinal);
+
+            _unknown = new TlsClientLookup(this, Array.Empty<TlsClientEntry>());
         }
 
         /// <summary>
@@ -61,9 +65,16 @@ namespace Fluxzy.Core.ClientHello
             if (ja4 == null)
                 throw new ArgumentNullException(nameof(ja4));
 
-            return _byJa4.TryGetValue(ja4.Trim().ToLowerInvariant(), out var entries)
-                ? entries
-                : Array.Empty<TlsClientEntry>();
+            return Lookup(ja4).Entries;
+        }
+
+        /// <summary>
+        ///     What the database knows of a JA4 that does not come with its ClientHello, the
+        ///     one of an archived exchange for instance.
+        /// </summary>
+        internal TlsClientLookup Lookup(string ja4)
+        {
+            return _byJa4.TryGetValue(ja4.Trim().ToLowerInvariant(), out var lookup) ? lookup : _unknown;
         }
 
         /// <summary>
@@ -129,11 +140,9 @@ namespace Fluxzy.Core.ClientHello
             if (lookup != null && ReferenceEquals(lookup.Database, this))
                 return lookup;
 
-            lookup = new TlsClientLookup(this, _byJa4.TryGetValue(fingerprint.Ja4, out var entries)
-                ? entries
-                : Array.Empty<TlsClientEntry>());
+            lookup = _byJa4.TryGetValue(fingerprint.Ja4, out var known) ? known : _unknown;
 
-            // Two connections can get here together, they compute the same answer.
+            // Two connections can get here together, they get the same answer.
             fingerprint.ClientLookup = lookup;
 
             return lookup;

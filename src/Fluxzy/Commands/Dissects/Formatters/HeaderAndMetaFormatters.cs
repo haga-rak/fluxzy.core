@@ -113,6 +113,7 @@ namespace Fluxzy.Cli.Commands.Dissects.Formatters
             yield return new SimpleFormatter("remote-ip", p => p.Connection?.RemoteAddress);
             yield return new SimpleFormatter("tls-version", p => p.Connection?.SslInfo?.SslProtocol.ToString());
             yield return new SimpleFormatter("alpn", p => p.Connection?.SslInfo?.NegotiatedApplicationProtocol);
+            yield return new SimpleFormatter("client-ja4", p => p.Exchange.ClientJa4);
 
             yield return new SimpleFormatter("tags",
                 p => string.Join(",", p.Exchange.Tags.Select(t => t.Value).OrderBy(t => t)));
