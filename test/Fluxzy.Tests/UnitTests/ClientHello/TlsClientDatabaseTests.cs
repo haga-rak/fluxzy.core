@@ -387,5 +387,38 @@ namespace Fluxzy.Tests.UnitTests.ClientHello
         {
             return ClientHelloCapturesTests.Fingerprint(ClientHelloCapturesTests.ReadCapture(name))!;
         }
+
+        [Theory]
+        [InlineData("Chrome", null, null, "t13d1516h2_8daaf6152771_02713d6af862;Chrome")]
+        [InlineData("Chrome", "Windows", null, "t13d1516h2_8daaf6152771_02713d6af862;Chrome;Windows")]
+        [InlineData("Chrome", "Windows", "131", "t13d1516h2_8daaf6152771_02713d6af862;Chrome;Windows;131")]
+        [InlineData("curl", " ", "8.21 (OpenSSL 4.0)", "t13d1516h2_8daaf6152771_02713d6af862;curl;;8.21 (OpenSSL 4.0)")]
+        public void An_Entry_Is_Written_As_The_Line_That_Reads_It_Back(
+            string name, string? platform, string? version, string line)
+        {
+            var entry = new TlsClientEntry("t13d1516h2_8daaf6152771_02713d6af862", name, platform, version);
+
+            Assert.Equal(line, entry.ToLine());
+            Assert.Equal(entry, Assert.Single(TlsClientDatabase.Parse(entry.ToLine()).Entries));
+        }
+
+        [Fact]
+        public void BuiltIn_Entries_Are_Written_As_They_Are_Read()
+        {
+            var text = string.Join("\n", TlsClientDatabase.BuiltIn.Entries.Select(e => e.ToLine()));
+
+            Assert.Equal(TlsClientDatabase.BuiltIn.Entries, TlsClientDatabase.Parse(text).Entries);
+        }
+
+        [Theory]
+        [InlineData("Chrome;Edge", null, null)]
+        [InlineData("Chrome", "Win\ndows", "131")]
+        [InlineData("Chrome", "Windows", "131\r132")]
+        [InlineData("Chrome", "Win;dows", null)]
+        public void An_Entry_Cannot_Hold_What_A_Line_Cannot(string name, string? platform, string? version)
+        {
+            Assert.Throws<ArgumentException>(() =>
+                new TlsClientEntry("t13d1516h2_8daaf6152771_02713d6af862", name, platform, version));
+        }
     }
 }

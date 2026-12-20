@@ -119,6 +119,8 @@ Commands:
   diff <a> <b>                            Compare two captures, or two exchanges with --id
   replay <input-file-or-directory>        Send the requests of a capture again and record the new exchanges
   rule                                    List the filters and actions of rule files, check a rule file
+  tls-client                              See the TLS fingerprint (JA4) of clients, and what the database of known
+                                          TLS clients says of them
   shell <command>                         Open a shell, or run a command, whose HTTP clients go through a running
                                           fluxzy instance and trust its root certificate
 ```  
@@ -274,6 +276,20 @@ per line:
 ```bash
 echo "t13d1011h2_61a7ad8aa9b6_3fcd1a44f3e3;Checkout probe;Linux" > clients.txt
 fluxzy start --tls-client-db clients.txt -r rule.yaml
+```
+
+`fluxzy tls-client` shows fingerprints and writes these lines for you:
+
+```bash
+# Point a client to https://127.0.0.1:44345 and get the line of its fingerprint in clients.txt
+fluxzy tls-client listen --name "Checkout probe" --platform Linux --append clients.txt
+
+# The fingerprints of a capture, with the User-Agent headers sent with them
+fluxzy tls-client scan capture.fxzy
+fluxzy tls-client scan capture.fxzy --suggest >> clients.txt   # named after the User-Agent: read them first
+
+fluxzy tls-client list                                          # the clients shipped with fluxzy
+fluxzy tls-client lookup t13d1516h2_8daaf6152771_02713d6af862   # who sends this JA4
 ```
 </details>
 
