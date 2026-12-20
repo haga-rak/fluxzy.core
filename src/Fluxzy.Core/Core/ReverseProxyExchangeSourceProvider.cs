@@ -67,11 +67,13 @@ namespace Fluxzy.Core
 
             // Note: In reverse mode the exchange context is only built after SNI is known,
             // so per-exchange ForceServeHttp11 (e.g. via ServeHttp11Action) cannot gate the
-            // ALPN list here. H/2 availability is therefore controlled solely by the global
-            // --serve-h2 (FluxzySetting.ServeH2) option.
+            // ALPN list here. H/2 availability is therefore controlled by the global
+            // --serve-h2 (FluxzySetting.ServeH2) option, and by the rules that read the HTTP/2
+            // fingerprint of the client, which can only be read from a client that speaks HTTP/2.
+            var serveH2 = _serveH2 || _clientH2FingerprintCollector.Enabled;
             var sslProtocols = SslProtocols.None;
 
-            if (_serveH2) {
+            if (serveH2) {
                 sslProtocols = SslProtocols.Tls12;
 
 #if NET8_0_OR_GREATER
@@ -80,7 +82,7 @@ namespace Fluxzy.Core
             }
 
             var sslServerAuthenticationOptions = new SslServerAuthenticationOptions {
-                ApplicationProtocols = _serveH2 ? H11AndH2Protocols : H11Protocols,
+                ApplicationProtocols = serveH2 ? H11AndH2Protocols : H11Protocols,
                 EnabledSslProtocols = sslProtocols,
                 ClientCertificateRequired = false,
                 CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
