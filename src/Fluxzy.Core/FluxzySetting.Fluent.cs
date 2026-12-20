@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Authentication;
 using Fluxzy.Certificates;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Extensions;
@@ -619,6 +620,18 @@ namespace Fluxzy
         public FluxzySetting SetExportCertificateInSslInfo(bool value)
         {
             ExportCertificateInSslInfo = value;
+            return this;
+        }
+
+        /// <summary>
+        ///     Set the database that names the clients behind a TLS fingerprint. To complete the
+        ///     one shipped with fluxzy, pass <c>TlsClientDatabase.BuiltIn.With(...)</c>. Can be
+        ///     called while the proxy runs.
+        /// </summary>
+        public FluxzySetting SetTlsClientDatabase(TlsClientDatabase database)
+        {
+            TlsClientDatabase = database ?? throw new ArgumentNullException(nameof(database));
+
             return this;
         }
 

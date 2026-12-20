@@ -31,7 +31,7 @@ namespace Fluxzy.Core
         {
             AllRules = allRules;
             _byScope = BuildPartitions(allRules);
-            ClientHelloCapture = GetClientHelloCapture(allRules);
+            ClientHelloCapture = GetClientHelloCapture(allRules, GetRulesForScope(FilterScope.OnAuthorityReceived));
         }
 
         /// <summary>
@@ -53,13 +53,24 @@ namespace Fluxzy.Core
             return _byScope.TryGetValue(scope, out var rules) ? rules : Array.Empty<Rule>();
         }
 
-        private static ClientHelloCaptureMode GetClientHelloCapture(IReadOnlyList<Rule> allRules)
+        private static ClientHelloCaptureMode GetClientHelloCapture(
+            IReadOnlyList<Rule> allRules, Rule[] rulesOnAuthorityReceived)
         {
             var result = ClientHelloCaptureMode.None;
 
             foreach (var rule in allRules) {
                 result = Max(result, (rule.Action as IClientHelloConsumer)?.ClientHelloCapture);
-                result = Max(result, GetClientHelloCapture(rule.Filter));
+
+                var filterCapture = GetClientHelloCapture(rule.Filter);
+
+                // A filter is evaluated when its rule runs. The fingerprint it reads has to be
+                // there by then, so before the handshake for a rule that runs on the authority.
+                if (filterCapture != ClientHelloCaptureMode.None
+                    && Array.IndexOf(rulesOnAuthorityReceived, rule) >= 0) {
+                    filterCapture = ClientHelloCaptureMode.BeforeAuthorityRules;
+                }
+
+                result = Max(result, filterCapture);
             }
 
             return result;

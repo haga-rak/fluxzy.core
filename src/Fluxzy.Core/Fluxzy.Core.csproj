@@ -40,6 +40,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\Pages\error.html" />
     <EmbeddedResource Include="Resources\Pages\welcome.html" />
+    <EmbeddedResource Include="Resources\TlsClients.txt" LogicalName="Fluxzy.Resources.TlsClients.txt" />
   </ItemGroup>
 
   <ItemGroup>
