@@ -1,6 +1,7 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
 using Fluxzy.Clients.H2;
+using Fluxzy.Clients.Ssl.Mirror;
 
 namespace Fluxzy.Clients.Ssl
 {
@@ -15,6 +16,12 @@ namespace Fluxzy.Clients.Ssl
         /// H2 stream settings
         /// </summary>
         public H2StreamSetting ? H2StreamSetting { get; set; }
+
+        /// <summary>
+        ///     When set, the upstream connection presents the ClientHello of the client instead
+        ///     of the one of fluxzy. Takes precedence over <see cref="TlsFingerPrint" />.
+        /// </summary>
+        internal ClientHelloMirror? ClientHelloMirror { get; set; }
 
 
         /// <summary>

@@ -636,6 +636,19 @@ namespace Fluxzy
         }
 
         /// <summary>
+        ///     Set what an exchange that presents the TLS fingerprint of its client to the remote
+        ///     (<c>MirrorClientFingerprintAction</c>) does with what the client offers and fluxzy
+        ///     cannot negotiate: leave it out, or offer it and answer with a 528 when the handshake
+        ///     fails because of it.
+        /// </summary>
+        public FluxzySetting SetFingerprintMirrorPolicy(FingerprintMirrorPolicy policy)
+        {
+            FingerprintMirrorPolicy = policy;
+
+            return this;
+        }
+
+        /// <summary>
         ///     Enable or disable process tracking for localhost connections.
         ///     When enabled, Fluxzy will attempt to identify the local process
         ///     that initiated each connection using the source port.

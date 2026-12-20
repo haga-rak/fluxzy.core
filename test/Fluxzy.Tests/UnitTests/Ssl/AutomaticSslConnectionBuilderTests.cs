@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 using Fluxzy.Clients.H2;
 using Fluxzy.Clients.Ssl;
 using Fluxzy.Clients.Ssl.BouncyCastle;
+using Fluxzy.Clients.Ssl.Mirror;
+using Fluxzy.Tests.UnitTests.ClientHello;
 using Xunit;
 
 namespace Fluxzy.Tests.UnitTests.Ssl
@@ -59,6 +61,30 @@ namespace Fluxzy.Tests.UnitTests.Ssl
             };
 
             Assert.Equal("fingerprint", await EngineChosenFor(tlsSettings));
+        }
+
+        [Fact]
+        public async Task A_Mirror_Goes_To_The_Fingerprint_Engine()
+        {
+            var client = ClientHelloCapturesTests.Fingerprint(ClientHelloCapturesTests.ReadCapture("chrome"))!;
+
+            foreach (var policy in new[] { FingerprintMirrorPolicy.BestEffort, FingerprintMirrorPolicy.Exact }) {
+                var tlsSettings = new AdvancedTlsSettings {
+                    ClientHelloMirror = ClientHelloMirror.For(client, policy)
+                };
+
+                Assert.Equal("fingerprint", await EngineChosenFor(tlsSettings));
+            }
+        }
+
+        [Fact]
+        public async Task A_Mirror_With_Nothing_To_Send_Stays_On_The_Default_Engine()
+        {
+            var tlsSettings = new AdvancedTlsSettings {
+                ClientHelloMirror = ClientHelloMirror.NoClientHello
+            };
+
+            Assert.Equal("default", await EngineChosenFor(tlsSettings));
         }
 
         [Fact]

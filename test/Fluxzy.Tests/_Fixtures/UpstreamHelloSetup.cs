@@ -3,6 +3,7 @@
 using System;
 using System.Buffers;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
@@ -17,10 +18,10 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 namespace Fluxzy.Tests._Fixtures
 {
     /// <summary>
-    ///     What the remote saw of the request: the connection it came through and the JA3 of the
-    ///     ClientHello that opened this connection.
+    ///     What the remote saw of the request: the connection it came through, and the JA3 and
+    ///     the JA4 of the ClientHello that opened this connection.
     /// </summary>
-    internal sealed record UpstreamSeen(string ConnectionId, string Ja3, string Protocol)
+    internal sealed record UpstreamSeen(string ConnectionId, string Ja3, string Protocol, string Ja4)
     {
         public string Ciphers => Ja3.Split(',')[1];
     }
@@ -32,19 +33,27 @@ namespace Fluxzy.Tests._Fixtures
     /// </summary>
     internal sealed class UpstreamHelloSetup : IAsyncDisposable
     {
-        private const string Ja3Key = "fluxzy.test.ja3";
+        private const string FingerprintKey = "fluxzy.test.fingerprint";
 
         private readonly InProcessHost _host;
         private readonly Proxy _proxy;
 
-        private UpstreamHelloSetup(InProcessHost host, Proxy proxy, HttpClient client)
+        private UpstreamHelloSetup(InProcessHost host, Proxy proxy, IPEndPoint proxyEndPoint, HttpClient client)
         {
             _host = host;
             _proxy = proxy;
+            ProxyEndPoint = proxyEndPoint;
             Client = client;
         }
 
         public HttpClient Client { get; }
+
+        public IPEndPoint ProxyEndPoint { get; }
+
+        /// <summary>
+        ///     The port of the server, which listens on localhost.
+        /// </summary>
+        public int HostPort => _host.Port;
 
         /// <summary>
         ///     The certificate of the server is self-signed. Its validation is skipped unless
@@ -63,11 +72,12 @@ namespace Fluxzy.Tests._Fixtures
             configure(setting);
 
             var proxy = new Proxy(setting);
-            var client = Socks5ClientFactory.Create(proxy.Run().First());
+            var proxyEndPoint = proxy.Run().First();
+            var client = Socks5ClientFactory.Create(proxyEndPoint);
 
             client.BaseAddress = new Uri(host.BaseUrl);
 
-            return new UpstreamHelloSetup(host, proxy, client);
+            return new UpstreamHelloSetup(host, proxy, proxyEndPoint, client);
         }
 
         /// <summary>
@@ -84,15 +94,16 @@ namespace Fluxzy.Tests._Fixtures
                     }
 
                     var items = context.Features.Get<IConnectionItemsFeature>()!.Items;
+                    var fingerprint = (TlsClientHelloFingerprint) items[FingerprintKey]!;
 
                     return Results.Json(new UpstreamSeen(
-                        context.Connection.Id, (string) items[Ja3Key]!, context.Request.Protocol));
+                        context.Connection.Id, fingerprint.Ja3, context.Request.Protocol, fingerprint.Ja4));
                 }),
                 true,
                 protocols,
                 kestrel => kestrel.ConfigureHttpsDefaults(https =>
                     https.TlsClientHelloBytesCallback = (connection, clientHello) =>
-                        connection.Items[Ja3Key] = ReadJa3(clientHello.ToArray())));
+                        connection.Items[FingerprintKey] = ReadFingerprint(clientHello.ToArray())));
         }
 
         public async Task<UpstreamSeen> Get(string path)
@@ -139,7 +150,7 @@ namespace Fluxzy.Tests._Fixtures
             await _host.DisposeAsync();
         }
 
-        private static string ReadJa3(byte[] records)
+        private static TlsClientHelloFingerprint ReadFingerprint(byte[] records)
         {
             if (ClientHelloFraming.Inspect(records, out var frame) != ClientHelloParseStatus.Success)
                 throw new InvalidOperationException("The server did not receive a whole ClientHello");
@@ -150,7 +161,7 @@ namespace Fluxzy.Tests._Fixtures
                 || ClientHelloParser.TryParse(handshake, out var view) != ClientHelloParseStatus.Success)
                 throw new InvalidOperationException("The server received a ClientHello it cannot read");
 
-            return TlsClientHelloFingerprint.Create(view).Ja3;
+            return TlsClientHelloFingerprint.Create(view);
         }
     }
 }

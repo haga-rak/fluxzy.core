@@ -4,6 +4,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
+using Fluxzy.Clients.Ssl.Mirror;
 
 namespace Fluxzy.Core.ClientHello
 {
@@ -34,6 +36,9 @@ namespace Fluxzy.Core.ClientHello
         private string? _ja3;
         private string? _ja3Hash;
         private string? _ja4;
+
+        private ClientHelloMirror? _mirror;
+        private ClientHelloMirror? _exactMirror;
 
         private TlsClientHelloFingerprint(
             ushort legacyVersion, ushort[] cipherSuites, byte[] compressionMethods, ushort[] extensions,
@@ -118,6 +123,26 @@ namespace Fluxzy.Core.ClientHello
         ///     The last answer of a <see cref="TlsClientDatabase" /> about this fingerprint.
         /// </summary>
         internal TlsClientLookup? ClientLookup { get; set; }
+
+        /// <summary>
+        ///     The ClientHello that mirrors this fingerprint upstream, made on first use: one
+        ///     that offers everything (<paramref name="exact" />), one that leaves out what
+        ///     cannot be negotiated. Every caller gets the same instance, which is what lets
+        ///     upstream connections be shared between the clients that have this fingerprint.
+        /// </summary>
+        internal ClientHelloMirror GetOrAddMirror(
+            bool exact, Func<TlsClientHelloFingerprint, ClientHelloMirror> factory)
+        {
+            ref var slot = ref exact ? ref _exactMirror : ref _mirror;
+            var mirror = Volatile.Read(ref slot);
+
+            if (mirror != null)
+                return mirror;
+
+            mirror = factory(this);
+
+            return Interlocked.CompareExchange(ref slot, mirror, null) ?? mirror;
+        }
 
         public bool HasExtension(ushort type)
         {

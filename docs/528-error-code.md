@@ -50,6 +50,7 @@ considered a public contract and will not change without a major version bump.
 | `tls_cert_untrusted`           | The server certificate chain does not chain to a trusted root (untrusted root, partial chain, no policy).  |
 | `tls_cert_invalid`             | Other certificate-policy failure: revoked, malformed, unknown to the validator, or required but missing.   |
 | `tls_handshake_failure`        | TLS handshake failed for a reason that is not specific to the certificate (alert, version, cipher, ...).   |
+| `tls_fingerprint_mirror_failed`| The exchange asked to present the TLS fingerprint of its client with the `Exact` policy, and the client sent no ClientHello that fluxzy can send whole. |
 
 ### Other
 
