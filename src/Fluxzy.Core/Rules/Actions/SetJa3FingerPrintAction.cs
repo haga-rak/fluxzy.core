@@ -43,6 +43,7 @@ namespace Fluxzy.Rules.Actions
         {
             if (!string.IsNullOrWhiteSpace(Value)) {
                 context.AdvancedTlsSettings.TlsFingerPrint = _fingerPrint;
+                context.AdvancedTlsSettings.ClientHelloMirror = null;
             }
 
             return default;

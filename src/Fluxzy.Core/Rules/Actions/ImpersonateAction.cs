@@ -78,6 +78,7 @@ namespace Fluxzy.Rules.Actions
         {
             if (_configuration != null) {
                 context.AdvancedTlsSettings.TlsFingerPrint = _fingerPrint;
+                context.AdvancedTlsSettings.ClientHelloMirror = null;
 
                 var streamSetting = _configuration.H2Settings.ToH2StreamSetting();
 

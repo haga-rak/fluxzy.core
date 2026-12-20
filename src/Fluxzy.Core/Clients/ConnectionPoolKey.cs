@@ -2,9 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Fluxzy.Clients.H2;
 using Fluxzy.Clients.H2.Frames;
 using Fluxzy.Clients.Ssl;
+using Fluxzy.Clients.Ssl.Mirror;
 using Fluxzy.Core;
 using Org.BouncyCastle.Tls;
 
@@ -23,6 +25,7 @@ namespace Fluxzy.Clients
     internal readonly struct ConnectionPoolKey : IEquatable<ConnectionPoolKey>
     {
         private readonly TlsFingerPrint? _tlsFingerPrint;
+        private readonly ClientHelloMirror? _clientHelloMirror;
         private readonly H2Announcement _h2Announcement;
 
         public ConnectionPoolKey(Authority authority, AdvancedTlsSettings? tlsSettings)
@@ -32,12 +35,16 @@ namespace Fluxzy.Clients
             if (!authority.Secure) {
                 // Neither a ClientHello nor HTTP/2 on a plain connection.
                 _tlsFingerPrint = null;
+                _clientHelloMirror = null;
                 _h2Announcement = H2Announcement.Default;
 
                 return;
             }
 
-            _tlsFingerPrint = tlsSettings?.TlsFingerPrint;
+            // A mirror that has nothing to send changes nothing to the connection. One that
+            // does replaces the fingerprint, which then plays no part.
+            _clientHelloMirror = tlsSettings?.ClientHelloMirror is { IsAvailable: true } mirror ? mirror : null;
+            _tlsFingerPrint = _clientHelloMirror == null ? tlsSettings?.TlsFingerPrint : null;
             _h2Announcement = H2Announcement.From(tlsSettings?.H2StreamSetting);
         }
 
@@ -52,6 +59,8 @@ namespace Fluxzy.Clients
         {
             return Authority.Equals(other.Authority)
                    && _h2Announcement.Equals(other._h2Announcement)
+                   // One mirror per client fingerprint: the same instance means the same client.
+                   && ReferenceEquals(_clientHelloMirror, other._clientHelloMirror)
                    && SendsSameClientHello(_tlsFingerPrint, other._tlsFingerPrint);
         }
 
@@ -65,6 +74,7 @@ namespace Fluxzy.Clients
             return HashCode.Combine(
                 Authority,
                 _tlsFingerPrint == null ? 0 : StringComparer.Ordinal.GetHashCode(_tlsFingerPrint.Ja3Flat),
+                _clientHelloMirror == null ? 0 : RuntimeHelpers.GetHashCode(_clientHelloMirror),
                 _h2Announcement.GetHashCode());
         }
 

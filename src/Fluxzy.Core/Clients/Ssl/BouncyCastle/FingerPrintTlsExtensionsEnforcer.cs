@@ -123,6 +123,12 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
                 yield return (HandshakeType.encrypted_extensions,
                     ConstBuffers.EncryptedExtensionAlpsH2);
             }
+
+            if (serverExtensions.ContainsKey(ConstBuffers.ExtensionTypeAlpsNew))
+            {
+                yield return (HandshakeType.encrypted_extensions,
+                    ConstBuffers.EncryptedExtensionAlpsNewH2);
+            }
         }
     }
     

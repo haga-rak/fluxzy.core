@@ -9,7 +9,12 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
 {
     internal static class ConstBuffers
     {
-        public static int ExtensionTypeAlps { get; } = 0x4469; 
+        public static int ExtensionTypeAlps { get; } = 0x4469;
+
+        /// <summary>
+        ///     The code point application_settings moved to (17613). Same content as 17513.
+        /// </summary>
+        public static int ExtensionTypeAlpsNew { get; } = 0x44CD;
 
         public static byte[] EmptyOctet { get; } = new byte[1];
 
@@ -31,17 +36,20 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
 
         public static byte[] EncryptedExtensionAlpsH2 { get;  }
 
+        public static byte[] EncryptedExtensionAlpsNewH2 { get; }
+
         static ConstBuffers()
         {
-            EncryptedExtensionAlpsH2 = CreateEncryptedExtensionAlpsH2Ok();
+            EncryptedExtensionAlpsH2 = CreateEncryptedExtensionAlpsH2Ok(ExtensionTypeAlps);
+            EncryptedExtensionAlpsNewH2 = CreateEncryptedExtensionAlpsH2Ok(ExtensionTypeAlpsNew);
         }
 
-        private static byte[] CreateEncryptedExtensionAlpsH2Ok()
+        private static byte[] CreateEncryptedExtensionAlpsH2Ok(int extensionType)
         {
             using var memoryStream = new MemoryStream();
             TlsProtocol.WriteExtensions(memoryStream, new Dictionary<int, byte[]>()
             {
-                [17513] = Array.Empty<byte>()
+                [extensionType] = Array.Empty<byte>()
             });
             var data = memoryStream.ToArray();
 

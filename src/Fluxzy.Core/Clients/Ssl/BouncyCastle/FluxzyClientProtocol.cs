@@ -7,6 +7,7 @@ using System.IO;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Threading.Tasks;
+using Fluxzy.Clients.Ssl.Mirror;
 using Org.BouncyCastle.Tls;
 using Org.BouncyCastle.Tls.Crypto;
 
@@ -18,13 +19,17 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
     {
         private readonly FingerPrintTlsExtensionsEnforcer _extensionEnforcer;
         private readonly NssLogWriter _logWriter;
+        private readonly ClientHelloMirrorSession? _mirrorSession;
         private TlsSecret? _localSecret;
 
-        public FluxzyClientProtocol(Stream stream, FingerPrintTlsExtensionsEnforcer _extensionEnforcer, NssLogWriter logWriter)
+        public FluxzyClientProtocol(
+            Stream stream, FingerPrintTlsExtensionsEnforcer _extensionEnforcer, NssLogWriter logWriter,
+            ClientHelloMirrorSession? mirrorSession = null)
             : base(stream)
         {
             this._extensionEnforcer = _extensionEnforcer;
             _logWriter = logWriter;
+            _mirrorSession = mirrorSession;
         }
 
         public ProtocolName? ApplicationProtocol => PlainSecurityParameters.ApplicationProtocol;
@@ -75,6 +80,56 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
 #endif
 
             throw new ArgumentOutOfRangeException("Unknown TLS protocol");
+        }
+
+        protected override void SendClientHelloMessage()
+        {
+            if (!TryWriteMirroredClientHello(out var message)) {
+                base.SendClientHelloMessage();
+
+                return;
+            }
+
+            message.PrepareClientHello(m_handshakeHash, 0);
+            message.SendClientHello(this, m_handshakeHash, 0);
+        }
+
+        protected override ValueTask SendClientHelloMessageAsync()
+        {
+            if (!TryWriteMirroredClientHello(out var message))
+                return base.SendClientHelloMessageAsync();
+
+            message.PrepareClientHello(m_handshakeHash, 0);
+
+            return message.SendClientHelloAsync(this, m_handshakeHash, 0);
+        }
+
+        /// <summary>
+        ///     Writes the ClientHello the engine prepared, with the cipher suites and the
+        ///     extensions laid out as the mirrored client does. The engine would otherwise write
+        ///     the extensions in an order of its own.
+        ///     Also runs for the second ClientHello, after a HelloRetryRequest.
+        /// </summary>
+        private bool TryWriteMirroredClientHello([NotNullWhen(true)] out HandshakeMessageOutput? message)
+        {
+            message = null;
+
+            // Binders (pre_shared_key) are computed over the bytes the engine writes: a
+            // connection that resumes a session is left to the engine. A mirror never resumes.
+            if (_mirrorSession == null || m_clientHello.BindersSize != 0 || m_clientBinders != null)
+                return false;
+
+            message = new HandshakeMessageOutput(HandshakeType.client_hello);
+
+            TlsUtilities.WriteVersion(m_clientHello.Version, message);
+            message.Write(m_clientHello.Random, 0, m_clientHello.Random.Length);
+            TlsUtilities.WriteOpaque8(m_clientHello.SessionID, message);
+            TlsUtilities.WriteUint16ArrayWithUint16Length(_mirrorSession.CipherSuites, message);
+            TlsUtilities.WriteOpaque8(_mirrorSession.Mirror.CompressionMethods, message);
+
+            _mirrorSession.WriteExtensions(message, m_clientHello.Extensions, (int) message.Length);
+
+            return true;
         }
 
         protected override void CompleteHandshake()

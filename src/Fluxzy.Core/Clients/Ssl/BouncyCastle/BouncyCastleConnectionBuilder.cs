@@ -7,6 +7,8 @@ using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Org.BouncyCastle.Tls;
+using Fluxzy.Clients.Ssl.Mirror;
 using Fluxzy.Core;
 using Fluxzy.Misc.Streams;
 
@@ -34,7 +36,14 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
 
             var fingerPrintEnforcer = new FingerPrintTlsExtensionsEnforcer();
 
-            var client = new FluxzyTlsClient(builderOptions, tlsAuthentication, crypto, fingerPrintEnforcer);
+            // A mirror that has nothing to send leaves the connection to the ClientHello of fluxzy.
+            var mirrorSession = builderOptions.AdvancedTlsSettings?.ClientHelloMirror is { IsAvailable: true } mirror
+                ? new ClientHelloMirrorSession(mirror)
+                : null;
+
+            TlsClient client = mirrorSession != null
+                ? new MirrorTlsClient(mirrorSession, builderOptions, tlsAuthentication, crypto)
+                : new FluxzyTlsClient(builderOptions, tlsAuthentication, crypto, fingerPrintEnforcer);
 
             var memoryStream = new MemoryStream();
 
@@ -57,7 +66,7 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
                 };
             }
 
-            var protocol = new FluxzyClientProtocol(innerStream, fingerPrintEnforcer, nssWriter);
+            var protocol = new FluxzyClientProtocol(innerStream, fingerPrintEnforcer, nssWriter, mirrorSession);
 
             // BC's ConnectAsync does not take a token: closing the inner stream is the
             // only way to abort a pending handshake read.
@@ -72,9 +81,18 @@ namespace Fluxzy.Clients.Ssl.BouncyCastle
                 token.ThrowIfCancellationRequested();
 
                 var networkErrorCode = MapTlsAlert(ex);
+                var message = $"Handshake with {builderOptions.TargetHost} has failed";
+
+                // A mirror can offer what the engine cannot negotiate. Whether that is what broke
+                // this handshake is not known, so the error code stays the one of the handshake
+                // and the message says what the client itself would have gone through with.
+                var mirrorRisk = mirrorSession?.Mirror.DescribeRisk();
+
+                if (!string.IsNullOrEmpty(mirrorRisk))
+                    message += $". {mirrorRisk} A handshake fails when the server builds on one of them.";
 
                 throw new ClientErrorException(0,
-                    $"Handshake with {builderOptions.TargetHost} has failed",
+                    message,
                     innerMessageException: ex.Message,
                     innerException: ex,
                     networkErrorCode: networkErrorCode);

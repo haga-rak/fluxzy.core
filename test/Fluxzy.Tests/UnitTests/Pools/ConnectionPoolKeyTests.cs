@@ -6,8 +6,11 @@ using Fluxzy.Clients;
 using Fluxzy.Clients.H2;
 using Fluxzy.Clients.H2.Frames;
 using Fluxzy.Clients.Ssl;
+using Fluxzy.Clients.Ssl.Mirror;
 using Fluxzy.Core;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Rules.Actions;
+using Fluxzy.Tests.UnitTests.ClientHello;
 using Org.BouncyCastle.Tls;
 using Xunit;
 
@@ -47,6 +50,75 @@ namespace Fluxzy.Tests.UnitTests.Pools
         {
             return schemes.Select(s => SignatureAndHashAlgorithm.GetInstance(
                 SignatureScheme.GetHashAlgorithm(s), SignatureScheme.GetSignatureAlgorithm(s))).ToList();
+        }
+
+        private static ConnectionPoolKey MirrorKey(ClientHelloMirror? mirror, TlsFingerPrint? fingerPrint = null)
+        {
+            return new ConnectionPoolKey(Secure, new AdvancedTlsSettings {
+                ClientHelloMirror = mirror,
+                TlsFingerPrint = fingerPrint
+            });
+        }
+
+        private static TlsClientHelloFingerprint Client(string name)
+        {
+            return ClientHelloCapturesTests.Fingerprint(ClientHelloCapturesTests.ReadCapture(name))!;
+        }
+
+        [Fact]
+        public void The_Mirror_Of_A_Client_Is_Part_Of_The_Key()
+        {
+            var chrome = Client("chrome");
+            var firefox = Client("firefox");
+
+            var mirror = ClientHelloMirror.For(chrome, FingerprintMirrorPolicy.BestEffort);
+
+            // Two exchanges of clients that have the same fingerprint hold the same mirror.
+            AssertSame(MirrorKey(mirror), MirrorKey(ClientHelloMirror.For(chrome, FingerprintMirrorPolicy.BestEffort)));
+
+            AssertDifferent(MirrorKey(mirror), MirrorKey(null));
+            AssertDifferent(MirrorKey(mirror), MirrorKey(ClientHelloMirror.For(firefox, FingerprintMirrorPolicy.BestEffort)));
+            AssertDifferent(MirrorKey(mirror), MirrorKey(ClientHelloMirror.For(chrome, FingerprintMirrorPolicy.Exact)));
+        }
+
+        [Fact]
+        public void The_Same_ClientHello_From_Another_Fingerprint_Instance_Is_Another_Key()
+        {
+            // Past the capacity of the fingerprint cache, a fingerprint is no longer shared
+            // between connections: each one then gets its own upstream connections.
+            AssertDifferent(
+                MirrorKey(ClientHelloMirror.For(Client("chrome"), FingerprintMirrorPolicy.BestEffort)),
+                MirrorKey(ClientHelloMirror.For(Client("chrome"), FingerprintMirrorPolicy.BestEffort)));
+        }
+
+        [Fact]
+        public void A_Mirror_With_Nothing_To_Send_Does_Not_Change_The_Key()
+        {
+            AssertSame(MirrorKey(ClientHelloMirror.NoClientHello), MirrorKey(null));
+
+            var fingerPrint = TlsFingerPrint.ParseFromJa3(Ja3);
+
+            AssertSame(MirrorKey(ClientHelloMirror.NoClientHello, fingerPrint), MirrorKey(null, fingerPrint));
+        }
+
+        [Fact]
+        public void A_Mirror_Replaces_The_Fingerprint_In_The_Key()
+        {
+            var mirror = ClientHelloMirror.For(Client("chrome"), FingerprintMirrorPolicy.BestEffort);
+
+            AssertSame(MirrorKey(mirror, TlsFingerPrint.ParseFromJa3(Ja3)), MirrorKey(mirror));
+            AssertSame(MirrorKey(mirror, TlsFingerPrint.ParseFromJa3(Ja3)), MirrorKey(mirror, TlsFingerPrint.ParseFromJa3(OtherJa3)));
+        }
+
+        [Fact]
+        public void A_Plain_Authority_Ignores_The_Mirror()
+        {
+            var plain = new Authority("example.com", 80, false);
+            var mirror = ClientHelloMirror.For(Client("chrome"), FingerprintMirrorPolicy.BestEffort);
+
+            AssertSame(
+                new ConnectionPoolKey(plain, new AdvancedTlsSettings { ClientHelloMirror = mirror }),
+                new ConnectionPoolKey(plain, null));
         }
 
         [Fact]
