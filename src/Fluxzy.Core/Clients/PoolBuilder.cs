@@ -120,6 +120,8 @@ namespace Fluxzy.Clients
                 return mockedConnectionPool;
             }
 
+            EnforceFingerprintMirrorPolicy(exchange, proxyRuntimeSetting);
+
             // Connection-oriented auth: serve the exchange from a pool dedicated to this
             // downstream connection. The pin is sticky, so the requests that follow the
             // handshake (which carry no Authorization header) keep the same connection.
@@ -429,6 +431,55 @@ namespace Fluxzy.Clients
         ///     The callback a shared pool fires when it is finished (transport fault, idle
         ///     teardown). Built on pool creation only, so the reuse path allocates nothing.
         /// </summary>
+        /// <summary>
+        ///     For an exchange that presents the ClientHello of its client to the remote. Fails
+        ///     it when the mirror has to be exact and there is no ClientHello to send, or one
+        ///     that cannot be sent whole. Otherwise the exchange goes on, and what the mirror
+        ///     changes or risks is said once per fingerprint.
+        /// </summary>
+        private void EnforceFingerprintMirrorPolicy(Exchange exchange, ProxyRuntimeSetting proxyRuntimeSetting)
+        {
+            var mirror = exchange.Context.AdvancedTlsSettings.ClientHelloMirror;
+
+            if (mirror == null)
+                return;
+
+            // No ClientHello is sent by fluxzy on these.
+            if (!exchange.Authority.Secure || exchange.Context.BlindMode)
+                return;
+
+            var policy = proxyRuntimeSetting.StartupSetting.FingerprintMirrorPolicy;
+
+            if (policy == FingerprintMirrorPolicy.Exact && !mirror.KeepsFingerprint) {
+                throw new ClientErrorException(0,
+                    $"The TLS fingerprint of the client cannot be presented to {exchange.Authority.HostName}. " +
+                    $"{mirror.DescribeGap()} " +
+                    $"The exchange was not sent because the fingerprint mirror policy is " +
+                    $"{nameof(FingerprintMirrorPolicy.Exact)}.",
+                    networkErrorCode: NetworkErrorCodes.TlsFingerprintMirrorFailed);
+            }
+
+            if (mirror.IsExact && mirror.Unsupported.Count == 0)
+                return;
+
+            if (!mirror.TryMarkGapReported())
+                return;
+
+            if (!mirror.KeepsFingerprint) {
+                _logger.LogWarning(
+                    "Mirroring a client fingerprint as closely as possible. {Gap} {Outcome}",
+                    mirror.DescribeGap(),
+                    mirror.IsAvailable
+                        ? "The remote sees another JA4 than the one of the client."
+                        : "The ClientHello of fluxzy is sent instead.");
+
+                return;
+            }
+
+            _logger.LogInformation(
+                "Mirroring a client fingerprint. {Gap} {Risk}", mirror.DescribeGap(), mirror.DescribeRisk());
+        }
+
         private Action<IHttpConnectionPool> EvictOnFault(ConnectionPoolKey poolKey)
         {
             return pool => OnConnectionFaulted(poolKey, pool);

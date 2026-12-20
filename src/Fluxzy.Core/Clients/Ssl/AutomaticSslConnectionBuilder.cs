@@ -51,7 +51,10 @@ namespace Fluxzy.Clients.Ssl
 
         internal static bool RequiresFingerprintEngine(SslConnectionBuilderOptions sslOptions)
         {
-            return sslOptions.AdvancedTlsSettings?.TlsFingerPrint != null;
+            var settings = sslOptions.AdvancedTlsSettings;
+
+            return settings?.TlsFingerPrint != null
+                   || settings?.ClientHelloMirror is { IsAvailable: true };
         }
     }
 }

@@ -359,6 +359,16 @@ namespace Fluxzy
             internal set => _tlsClientDatabase = value;
         }
 
+        /// <summary>
+        ///     What an exchange that presents the TLS fingerprint of its client to the remote
+        ///     does with what the client offers and fluxzy cannot negotiate: leave it out, or
+        ///     offer it and fail when the server builds on it. Default is
+        ///     <see cref="Fluxzy.FingerprintMirrorPolicy.BestEffort" />.
+        /// </summary>
+        [JsonInclude]
+        public FingerprintMirrorPolicy FingerprintMirrorPolicy { get; internal set; } =
+            FingerprintMirrorPolicy.BestEffort;
+
         internal IEnumerable<Rule> FixedRules()
         {
             if (!DisableAutomaticConnectionAuthPinning) {
