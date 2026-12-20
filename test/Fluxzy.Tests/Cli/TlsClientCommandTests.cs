@@ -1,0 +1,758 @@
+// Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Fluxzy.Cli;
+using Fluxzy.Cli.Commands;
+using Fluxzy.Cli.Commands.TlsClients;
+using Fluxzy.Clients.Ssl;
+using Fluxzy.Clients.Ssl.BouncyCastle;
+using Fluxzy.Clients.Ssl.Mirror;
+using Fluxzy.Core.ClientHello;
+using Fluxzy.Tests._Fixtures;
+using Fluxzy.Tests.Cli.Scaffolding;
+using Fluxzy.Tests.UnitTests.ClientHello;
+using Xunit;
+
+namespace Fluxzy.Tests.Cli
+{
+    internal static class TlsClientCommand
+    {
+        public const string ChromeUserAgent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/131.0.0.0 Safari/537.36";
+
+        public const string EdgeUserAgent = ChromeUserAgent + " Edg/131.0.0.0";
+
+        public static TlsClientHelloFingerprint Capture(string name)
+        {
+            return ClientHelloCapturesTests.Fingerprint(ClientHelloCapturesTests.ReadCapture(name))!;
+        }
+
+        /// <summary>
+        ///     The settings of a client that sends everything the captured client sends.
+        /// </summary>
+        public static AdvancedTlsSettings ClientOf(string name)
+        {
+            return new AdvancedTlsSettings {
+                ClientHelloMirror = ClientHelloMirror.Create(Capture(name), BouncyCastleCapabilities.Instance, true)
+            };
+        }
+
+        /// <summary>
+        ///     Runs fluxzy tls-client with these arguments, to its end.
+        /// </summary>
+        public static async Task<(int ExitCode, string Output, string Error)> Run(params string[] args)
+        {
+            var standardOutput = new OutputWriterNotifier(true);
+            var standardError = new OutputWriterNotifier(true);
+            var console = new OutputConsole(standardOutput, standardError, "");
+
+            var exitCode = await FluxzyStartup.Run(
+                new[] { "tls-client" }.Concat(args).ToArray(), console, CancellationToken.None);
+
+            return (exitCode, standardOutput.GetOutput(), standardError.GetOutput());
+        }
+
+        public static string[] Lines(string output)
+        {
+            return output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        }
+    }
+
+    public class TlsClientListAndLookupTests : IDisposable
+    {
+        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("fluxzy-tls-client-");
+
+        public void Dispose()
+        {
+            _directory.Delete(true);
+        }
+
+        private string WriteFile(string name, string content)
+        {
+            var path = Path.Combine(_directory.FullName, name);
+
+            File.WriteAllText(path, content);
+
+            return path;
+        }
+
+        [Fact]
+        public async Task List_Prints_A_File_That_Holds_The_Known_Clients()
+        {
+            var (exitCode, output, error) = await TlsClientCommand.Run("list");
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(string.Empty, error);
+            Assert.Equal(TlsClientDatabase.BuiltIn.Entries, TlsClientDatabase.Parse(output).Entries);
+            Assert.Equal(TlsClientDatabase.BuiltIn.Entries.Count, TlsClientCommand.Lines(output).Length);
+        }
+
+        [Fact]
+        public async Task List_Keeps_What_Search_Finds()
+        {
+            var (_, output, _) = await TlsClientCommand.Run("list", "--search", "FIREFOX");
+
+            var entries = TlsClientDatabase.Parse(output).Entries;
+
+            Assert.NotEmpty(entries);
+            Assert.All(entries, e => Assert.Equal("Firefox", e.Name));
+            Assert.Equal(TlsClientDatabase.BuiltIn.Entries.Count(e => e.Name == "Firefox"), entries.Count);
+        }
+
+        [Fact]
+        public async Task List_Reads_The_File_Of_Tls_Client_Db()
+        {
+            var ja4 = TlsClientCommand.Capture("node-tls").Ja4;
+            var file = WriteFile("clients.txt", $"{ja4};Checkout probe;Linux\n");
+
+            var (_, added, _) = await TlsClientCommand.Run("list", "--tls-client-db", file);
+            var (_, alone, _) = await TlsClientCommand.Run(
+                "list", "--tls-client-db", file, "--no-builtin-tls-clients");
+
+            Assert.Equal(TlsClientDatabase.BuiltIn.Entries.Count + 1, TlsClientCommand.Lines(added).Length);
+            Assert.Equal($"{ja4};Checkout probe;Linux\n", alone);
+        }
+
+        [Fact]
+        public async Task List_As_Json()
+        {
+            var (_, output, _) = await TlsClientCommand.Run("list", "--json", "--search", "headless");
+
+            var entry = Assert.Single(JsonDocument.Parse(output).RootElement.EnumerateArray());
+
+            Assert.Equal("Chrome", entry.GetProperty("name").GetString());
+            Assert.Equal("Linux", entry.GetProperty("platform").GetString());
+            Assert.Equal("158 (headless shell)", entry.GetProperty("version").GetString());
+            Assert.True(Ja4Syntax.IsValid(entry.GetProperty("ja4").GetString()));
+        }
+
+        [Theory]
+        [InlineData("list", "--no-builtin-tls-clients")]
+        [InlineData("lookup", "t13d1516h2_8daaf6152771_02713d6af862", "--no-builtin-tls-clients")]
+        [InlineData("scan", "_Files/Archives/pink-floyd.fxzy", "--no-builtin-tls-clients")]
+        [InlineData("listen", "--no-builtin-tls-clients")]
+        public async Task No_Builtin_Tls_Clients_Needs_A_File(params string[] args)
+        {
+            var (exitCode, output, error) = await TlsClientCommand.Run(args);
+
+            Assert.Equal(1, exitCode);
+            Assert.Equal(string.Empty, output);
+            Assert.Contains("--tls-client-db", error);
+        }
+
+        [Fact]
+        public async Task A_File_That_Is_Not_Valid_Is_Rejected_With_Its_Line()
+        {
+            var file = WriteFile("clients.txt", "# clients\nnot an entry\n");
+
+            var (exitCode, _, error) = await TlsClientCommand.Run("list", "--tls-client-db", file);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Line 2", error);
+        }
+
+        [Fact]
+        public async Task Lookup_Names_A_Known_Fingerprint()
+        {
+            var entry = TlsClientDatabase.BuiltIn.Entries.First(e => e.Version == "158 (headless shell)");
+
+            // Upper case and spaces around are accepted
+            var (exitCode, output, _) = await TlsClientCommand.Run("lookup", $" {entry.Ja4.ToUpperInvariant()} ");
+
+            Assert.Equal(0, exitCode);
+
+            Assert.Equal(new[] {
+                entry.Ja4,
+                "TLS 1.3 over TCP, server name sent, 15 cipher suite(s), 16 extension(s), ALPN h2",
+                "Chrome Linux 158 (headless shell)"
+            }, TlsClientCommand.Lines(output));
+        }
+
+        [Fact]
+        public async Task Lookup_Of_A_Fingerprint_Nobody_Is_Known_To_Send_Exits_With_1()
+        {
+            const string ja4 = "t12i0203h1_0123456789ab_0123456789ab";
+
+            var (exitCode, output, error) = await TlsClientCommand.Run("lookup", ja4);
+
+            Assert.Equal(1, exitCode);
+            Assert.Equal(string.Empty, error);
+
+            Assert.Equal(new[] {
+                ja4,
+                "TLS 1.2 over TCP, no server name, 2 cipher suite(s), 3 extension(s), ALPN http/1.1",
+                "(unknown)"
+            }, TlsClientCommand.Lines(output));
+        }
+
+        [Fact]
+        public async Task Lookup_Of_What_Is_Not_A_Ja4_Exits_With_2()
+        {
+            var (exitCode, output, error) = await TlsClientCommand.Run("lookup", "771,4865-4866,0-23,29,0");
+
+            Assert.Equal(2, exitCode);
+            Assert.Equal(string.Empty, output);
+            Assert.Contains("is not a JA4 fingerprint", error);
+        }
+
+        [Fact]
+        public async Task Lookup_As_Json()
+        {
+            var ja4 = TlsClientCommand.Capture("node-tls").Ja4;
+            var file = WriteFile("clients.txt", $"{ja4};Checkout probe;Linux;3\n{ja4};Other probe\n");
+
+            var (exitCode, output, _) = await TlsClientCommand.Run(
+                "lookup", ja4, "--json", "--tls-client-db", file, "--no-builtin-tls-clients");
+
+            var root = JsonDocument.Parse(output).RootElement;
+            var clients = root.GetProperty("clients").EnumerateArray().ToList();
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(ja4, root.GetProperty("ja4").GetString());
+            Assert.Equal("TCP", root.GetProperty("transport").GetString());
+            Assert.StartsWith("TLS 1.", root.GetProperty("tlsVersion").GetString());
+            Assert.True(root.GetProperty("serverName").GetBoolean());
+            Assert.Equal(int.Parse(ja4.Substring(4, 2)), root.GetProperty("cipherSuites").GetInt32());
+            Assert.Equal(int.Parse(ja4.Substring(6, 2)), root.GetProperty("extensions").GetInt32());
+
+            Assert.Equal(2, clients.Count);
+            Assert.Equal("Checkout probe", clients[0].GetProperty("name").GetString());
+            Assert.Equal("3", clients[0].GetProperty("version").GetString());
+            Assert.Equal("Other probe", clients[1].GetProperty("name").GetString());
+            Assert.False(clients[1].TryGetProperty("platform", out _));
+        }
+
+        [Theory]
+        [InlineData("t13d1516h2_8daaf6152771_02713d6af862", "TLS 1.3", "TCP", true, 15, 16, "h2")]
+        [InlineData("q13d0312h3_55b375c5d22e_06cda9e17597", "TLS 1.3", "QUIC", true, 3, 12, "h3")]
+        [InlineData("t10i990000_0123456789ab_0123456789ab", "TLS 1.0", "TCP", false, 99, 0, null)]
+        [InlineData("dd2d0101dt_0123456789ab_0123456789ab", "DTLS 1.2", "DTLS", true, 1, 1, "dt")]
+        [InlineData("ts3i0100h1_0123456789ab_0123456789ab", "SSL 3.0", "TCP", false, 1, 0, "http/1.1")]
+        public void A_Ja4_Is_Described(
+            string ja4, string tlsVersion, string transport, bool serverName, int cipherSuites, int extensions,
+            string? alpn)
+        {
+            Assert.True(Ja4Syntax.IsValid(ja4));
+
+            var description = Ja4Description.Read(ja4);
+
+            Assert.Equal(tlsVersion, description.TlsVersion);
+            Assert.Equal(transport, description.Transport);
+            Assert.Equal(serverName, description.ServerName);
+            Assert.Equal(cipherSuites, description.CipherSuites);
+            Assert.Equal(extensions, description.Extensions);
+            Assert.Equal(alpn, description.Alpn);
+        }
+
+        [Theory]
+        [InlineData(TlsClientCommand.ChromeUserAgent, "Chrome", "Windows", "131")]
+        [InlineData(TlsClientCommand.EdgeUserAgent, "Edge", "Windows", "131")]
+        [InlineData("Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:142.0) Gecko/20100101 Firefox/142.0",
+            "Firefox", "Linux", "142")]
+        [InlineData("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+                    "Version/18.1 Safari/605.1.15", "Safari", "macOS", "18")]
+        [InlineData("curl/8.21.0", "curl", null, "8.21")]
+        [InlineData("  python-requests/2.32.5", "python-requests", null, "2.32")]
+        [InlineData("Java/25", "Java", null, "25")]
+        [InlineData("Go-http-client/2.0", "Go-http-client", null, "2.0")]
+        public void A_User_Agent_Names_A_Client(string userAgent, string name, string? platform, string version)
+        {
+            var client = UserAgentClient.TryRead(userAgent)!;
+
+            Assert.Equal(name, client.Name);
+            Assert.Equal(platform, client.Platform);
+            Assert.Equal(version, client.Version);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("node")]
+        [InlineData("a;b/1.0")]
+        public void A_User_Agent_That_Names_Nobody(string userAgent)
+        {
+            Assert.Null(UserAgentClient.TryRead(userAgent));
+        }
+    }
+
+    public class TlsClientScanTests : IAsyncLifetime
+    {
+        private const string JavaUserAgent = "Java/25.0.1";
+
+        private static readonly string ChromeJa4 = TlsClientCommand.Capture("chrome").Ja4;
+        private static readonly string JavaJa4 = TlsClientCommand.Capture("java-jsse").Ja4;
+        private static readonly string NodeJa4 = TlsClientCommand.Capture("node-tls").Ja4;
+        private static readonly string PythonJa4 = TlsClientCommand.Capture("python-ssl").Ja4;
+
+        private ClientJa4Capture _capture = null!;
+        private string _database = null!;
+
+        /// <summary>
+        ///     Four clients: Chrome three times, once saying it is Edge, Java with its name,
+        ///     Node.js with a name nobody can read and Python without a name.
+        /// </summary>
+        public async Task InitializeAsync()
+        {
+            _capture = await ClientJa4Capture.Create(
+                setting => setting.SetCollectTlsClientFingerprint(true),
+                async setup => {
+                    await Get(setup, "chrome", TlsClientCommand.ChromeUserAgent);
+                    await Get(setup, "java-jsse", JavaUserAgent);
+                    await Get(setup, "chrome", TlsClientCommand.EdgeUserAgent);
+                    await Get(setup, "node-tls", "node");
+                    await Get(setup, "chrome", TlsClientCommand.ChromeUserAgent);
+                    await Get(setup, "python-ssl", null);
+                });
+
+            // Only Chrome is known
+            _database = Path.Combine(_capture.Directory, "clients.txt");
+
+            await File.WriteAllTextAsync(_database, $"{ChromeJa4};Chrome;Windows;131\n");
+        }
+
+        public Task DisposeAsync()
+        {
+            _capture.Dispose();
+
+            return Task.CompletedTask;
+        }
+
+        private static async Task Get(UpstreamHelloSetup setup, string captureName, string? userAgent)
+        {
+            var response = await TlsShapedClient.Get(
+                setup.ProxyEndPoint, "localhost", setup.HostPort, "/", TlsClientCommand.ClientOf(captureName),
+                userAgent);
+
+            Assert.True(response.StatusCode == 200, response.Body);
+        }
+
+        private Task<(int ExitCode, string Output, string Error)> Scan(params string[] args)
+        {
+            return TlsClientCommand.Run(new[] {
+                "scan", _capture.Directory, "--tls-client-db", _database, "--no-builtin-tls-clients"
+            }.Concat(args).ToArray());
+        }
+
+        [Fact]
+        public async Task Scan_Lists_Each_Fingerprint_With_Its_Clients()
+        {
+            var (exitCode, output, error) = await Scan();
+
+            var lines = TlsClientCommand.Lines(output);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(string.Empty, error);
+            Assert.Equal(4, lines.Length);
+
+            // The most frequent first, with its most frequent User-Agent
+            Assert.Equal(
+                $"3  {ChromeJa4}  Chrome Windows 131  {TlsClientCommand.ChromeUserAgent} (+1 more)", lines[0]);
+
+            Assert.Contains($"1  {JavaJa4}  (unknown)           {JavaUserAgent}", lines);
+            Assert.Contains($"1  {NodeJa4}  (unknown)           node", lines);
+            Assert.Contains($"1  {PythonJa4}  (unknown)", lines);
+
+            // Then by fingerprint
+            Assert.Equal(lines.Skip(1).OrderBy(l => l, StringComparer.Ordinal), lines.Skip(1));
+        }
+
+        [Fact]
+        public async Task Scan_With_The_Clients_Of_Fluxzy()
+        {
+            var (_, output, _) = await TlsClientCommand.Run("scan", _capture.Directory);
+
+            var expected = string.Join(", ", TlsClientDatabase.BuiltIn.Find(ChromeJa4).Select(e => e.Label));
+
+            Assert.NotEqual(string.Empty, expected);
+            Assert.Contains($"3  {ChromeJa4}  {expected}", TlsClientCommand.Lines(output)[0]);
+        }
+
+        [Fact]
+        public async Task Scan_Unknown_Keeps_What_Nobody_Is_Known_To_Send()
+        {
+            var (_, output, _) = await Scan("--unknown");
+
+            var lines = TlsClientCommand.Lines(output);
+
+            Assert.Equal(3, lines.Length);
+            Assert.DoesNotContain(lines, l => l.Contains(ChromeJa4));
+            Assert.All(lines, l => Assert.Contains("(unknown)", l));
+        }
+
+        [Fact]
+        public async Task Scan_As_Json()
+        {
+            var (_, output, _) = await Scan("--json");
+
+            var fingerprints = JsonDocument.Parse(output).RootElement.EnumerateArray().ToList();
+            var chrome = fingerprints[0];
+            var python = fingerprints.Single(f => f.GetProperty("ja4").GetString() == PythonJa4);
+
+            Assert.Equal(4, fingerprints.Count);
+
+            Assert.Equal(ChromeJa4, chrome.GetProperty("ja4").GetString());
+            Assert.Equal(3, chrome.GetProperty("exchanges").GetInt32());
+            Assert.Equal("Chrome", chrome.GetProperty("clients")[0].GetProperty("name").GetString());
+
+            Assert.Equal(
+                new[] { (TlsClientCommand.ChromeUserAgent, 2), (TlsClientCommand.EdgeUserAgent, 1) },
+                chrome.GetProperty("userAgents").EnumerateArray()
+                      .Select(u => (u.GetProperty("value").GetString()!, u.GetProperty("exchanges").GetInt32())));
+
+            Assert.Equal(0, python.GetProperty("clients").GetArrayLength());
+            Assert.Equal(0, python.GetProperty("userAgents").GetArrayLength());
+        }
+
+        [Fact]
+        public async Task Scan_Suggest_Prints_The_Entries_The_Capture_Would_Add()
+        {
+            var (exitCode, output, _) = await Scan("--suggest");
+
+            Assert.Equal(0, exitCode);
+
+            // Chrome 131 on Windows is known already: it is not suggested again
+            Assert.Equal(new[] {
+                $"# 1 exchange(s), {TlsClientCommand.EdgeUserAgent}",
+                $"{ChromeJa4};Edge;Windows;131",
+                $"# 1 exchange(s), {JavaUserAgent}",
+                $"{JavaJa4};Java;;25.0"
+            }, TlsClientCommand.Lines(output).Take(4));
+
+            // What has no name to suggest is said, as comments
+            var comments = TlsClientCommand.Lines(output).Skip(4).ToList();
+
+            Assert.Equal(2, comments.Count);
+            Assert.Contains(comments, c => c.StartsWith("# 1 exchange(s), no User-Agent") && c.EndsWith(NodeJa4));
+            Assert.Contains(comments, c => c.StartsWith("# 1 exchange(s), no User-Agent") && c.EndsWith(PythonJa4));
+
+            // The output is a file for --tls-client-db
+            Assert.Equal(
+                new[] { new TlsClientEntry(ChromeJa4, "Edge", "Windows", "131"), new TlsClientEntry(JavaJa4, "Java", null, "25.0") },
+                TlsClientDatabase.Parse(output).Entries);
+        }
+
+        [Fact]
+        public async Task Scan_Suggest_Of_Unknown_Fingerprints_As_Json()
+        {
+            var (_, output, _) = await Scan("--suggest", "--unknown", "--json");
+
+            var suggestion = Assert.Single(JsonDocument.Parse(output).RootElement.EnumerateArray());
+
+            Assert.Equal(JavaJa4, suggestion.GetProperty("ja4").GetString());
+            Assert.Equal("Java", suggestion.GetProperty("name").GetString());
+            Assert.Equal("25.0", suggestion.GetProperty("version").GetString());
+            Assert.Equal(1, suggestion.GetProperty("exchanges").GetInt32());
+            Assert.Equal(JavaUserAgent, suggestion.GetProperty("userAgent").GetString());
+            Assert.False(suggestion.TryGetProperty("platform", out _));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Scan_Of_A_Capture_Without_Ja4_Says_How_To_Have_It(bool json)
+        {
+            var (exitCode, output, error) = json
+                ? await TlsClientCommand.Run("scan", "_Files/Archives/pink-floyd.fxzy", "--json")
+                : await TlsClientCommand.Run("scan", "_Files/Archives/pink-floyd.fxzy");
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal(json ? "[]" : string.Empty, output.Trim());
+            Assert.Contains("--collect-fingerprint", error);
+        }
+
+        [Fact]
+        public async Task Scan_Of_A_Capture_That_Does_Not_Exist_Is_Rejected()
+        {
+            var (exitCode, output, error) = await TlsClientCommand.Run(
+                "scan", Path.Combine(_capture.Directory, "missing.fxzy"));
+
+            Assert.Equal(1, exitCode);
+            Assert.Equal(string.Empty, output);
+            Assert.Contains("missing.fxzy", error);
+        }
+    }
+
+    public class TlsClientListenTests : IDisposable
+    {
+        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("fluxzy-tls-listen-");
+
+        public void Dispose()
+        {
+            _directory.Delete(true);
+        }
+
+        /// <summary>
+        ///     fluxzy tls-client listen, running on a port of its choice.
+        /// </summary>
+        private sealed class Listener : IAsyncDisposable
+        {
+            private readonly CancellationTokenSource _stopSource = new();
+            private readonly OutputWriterNotifier _standardOutput = new(true);
+            private readonly OutputWriterNotifier _standardError = new(true);
+            private Task<int> _exit = null!;
+
+            public IPEndPoint EndPoint { get; private set; } = null!;
+
+            public string Output => _standardOutput.GetOutput();
+
+            public string Error => _standardError.GetOutput();
+
+            public static async Task<Listener> Start(params string[] args)
+            {
+                var result = new Listener();
+                var console = new OutputConsole(result._standardOutput, result._standardError, "");
+
+                var port = result._standardError.WaitForValue(
+                    @"Listening on https://127\.0\.0\.1:(\d+)", CancellationToken.None, 20);
+
+                result._exit = Task.Run(() => FluxzyStartup.Run(
+                    new[] { "tls-client", "listen", "-l", "127.0.0.1:0" }.Concat(args).ToArray(), console,
+                    result._stopSource.Token));
+
+                result.EndPoint = new IPEndPoint(IPAddress.Loopback, int.Parse(await port));
+
+                return result;
+            }
+
+            /// <summary>
+            ///     The exit code of the command, which ends on its own with --count.
+            /// </summary>
+            public Task<int> WaitForExit()
+            {
+                return _exit.WaitAsync(TimeSpan.FromSeconds(20));
+            }
+
+            public async Task<ShapedResponse> Get(string captureName, string? userAgent = null)
+            {
+                var response = await TlsShapedClient.GetDirect(
+                    EndPoint, "localhost", "/", TlsClientCommand.ClientOf(captureName), userAgent);
+
+                Assert.True(response.StatusCode == 200, response.Body);
+
+                return response;
+            }
+
+            /// <summary>
+            ///     A client that sends its ClientHello and goes away, as one that does not
+            ///     trust the certificate it gets.
+            /// </summary>
+            public async Task SendClientHelloOnly(string captureName)
+            {
+                using var client = new TcpClient();
+
+                await client.ConnectAsync(EndPoint.Address, EndPoint.Port);
+                await client.GetStream().WriteAsync(ClientHelloCapturesTests.ReadCapture(captureName));
+
+                // The answer of the server starts to come
+                await client.GetStream().ReadAsync(new byte[1]);
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                _stopSource.Cancel();
+
+                await _exit;
+
+                _stopSource.Dispose();
+            }
+        }
+
+        [Fact]
+        public async Task Listen_Prints_Each_Fingerprint_Once_And_Answers_With_It()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+            var known = string.Join(", ", TlsClientDatabase.BuiltIn.Find(chrome.Ja4).Select(e => e.Label));
+
+            await using var listener = await Listener.Start("--count", "2");
+
+            var first = await listener.Get("chrome", TlsClientCommand.ChromeUserAgent);
+
+            await listener.Get("chrome", TlsClientCommand.EdgeUserAgent);
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(
+                $"ja4: {chrome.Ja4}\nja3: {chrome.Ja3}\nja3 hash: {chrome.Ja3Hash}\nknown as: {known}\n", first.Body);
+
+            Assert.StartsWith("text/plain", first.Headers["Content-Type"]);
+
+            Assert.Equal(new[] {
+                $"{chrome.Ja4}  {known}  {TlsClientCommand.ChromeUserAgent}",
+                $"{TlsClientCommand.Capture("node-tls").Ja4}  " +
+                string.Join(", ", TlsClientDatabase.BuiltIn.Find(TlsClientCommand.Capture("node-tls").Ja4)
+                                                   .Select(e => e.Label))
+            }, TlsClientCommand.Lines(listener.Output));
+        }
+
+        [Theory]
+        [InlineData("chrome")]
+        [InlineData("java-jsse")]
+        [InlineData("curl-tls12-http11")]
+        public async Task Listen_Prints_A_Client_That_Gives_Up_In_The_Handshake(string name)
+        {
+            var file = Path.Combine(_directory.FullName, "none.txt");
+
+            await File.WriteAllTextAsync(file, "# nobody\n");
+
+            await using var listener = await Listener.Start(
+                "--count", "1", "--tls-client-db", file, "--no-builtin-tls-clients");
+
+            await listener.SendClientHelloOnly(name);
+
+            Assert.Equal(0, await listener.WaitForExit());
+            Assert.Equal($"{TlsClientCommand.Capture(name).Ja4}  (unknown)\n", listener.Output);
+        }
+
+        [Fact]
+        public async Task Listen_Ignores_What_Is_Not_A_Tls_Client()
+        {
+            await using var listener = await Listener.Start("--count", "1");
+
+            using (var client = new TcpClient()) {
+                await client.ConnectAsync(listener.EndPoint.Address, listener.EndPoint.Port);
+
+                await client.GetStream().WriteAsync("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"u8.ToArray());
+
+                // The connection is closed without an answer
+                Assert.Equal(0, await client.GetStream().ReadAsync(new byte[1]));
+            }
+
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+            Assert.StartsWith(TlsClientCommand.Capture("node-tls").Ja4, Assert.Single(TlsClientCommand.Lines(listener.Output)));
+        }
+
+        [Fact]
+        public async Task Listen_As_Json()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            await using var listener = await Listener.Start("--count", "1", "--json");
+
+            await listener.Get("chrome", TlsClientCommand.ChromeUserAgent);
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            var client = JsonDocument.Parse(Assert.Single(TlsClientCommand.Lines(listener.Output))).RootElement;
+
+            Assert.Equal(chrome.Ja4, client.GetProperty("ja4").GetString());
+            Assert.Equal(chrome.Ja3, client.GetProperty("ja3").GetString());
+            Assert.Equal(chrome.Ja3Hash, client.GetProperty("ja3Hash").GetString());
+            Assert.Equal("localhost", client.GetProperty("serverName").GetString());
+            Assert.Equal(TlsClientCommand.ChromeUserAgent, client.GetProperty("userAgent").GetString());
+            Assert.Equal("h2", client.GetProperty("alpn")[0].GetString());
+            Assert.Equal("Chrome", client.GetProperty("clients")[0].GetProperty("name").GetString());
+            Assert.False(client.TryGetProperty("entry", out _));
+        }
+
+        [Fact]
+        public async Task Listen_With_A_Name_Prints_And_Appends_The_Entry_Of_Each_Client()
+        {
+            var file = Path.Combine(_directory.FullName, "sub", "clients.txt");
+            var nodeLine = $"{TlsClientCommand.Capture("node-tls").Ja4};Checkout probe;Linux;3";
+            var javaLine = $"{TlsClientCommand.Capture("java-jsse").Ja4};Checkout probe;Linux;3";
+
+            var args = new[] {
+                "--name", "Checkout probe", "--platform", "Linux", "--client-version", "3", "--append", file
+            };
+
+            await using (var listener = await Listener.Start(args.Concat(new[] { "--count", "1" }).ToArray())) {
+                await listener.Get("node-tls");
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Equal(nodeLine + "\n", listener.Output);
+                Assert.Contains("Added to clients.txt", listener.Error);
+
+                // Node.js is a client of the database of fluxzy
+                Assert.Contains("is also the fingerprint of Node.js", listener.Error);
+            }
+
+            Assert.Equal(nodeLine + "\n", await File.ReadAllTextAsync(file));
+
+            // An editor left the file without its last line break
+            await File.WriteAllTextAsync(file, "# probes\n" + nodeLine);
+
+            await using (var listener = await Listener.Start(args.Concat(new[] { "--count", "2" }).ToArray())) {
+                await listener.Get("node-tls");
+                await listener.Get("java-jsse");
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Equal(new[] { nodeLine, javaLine }, TlsClientCommand.Lines(listener.Output));
+                Assert.Contains($"clients.txt already has {nodeLine}", listener.Error);
+            }
+
+            Assert.Equal($"# probes\n{nodeLine}\n{javaLine}\n", await File.ReadAllTextAsync(file));
+
+            Assert.Equal(
+                new[] { "Checkout probe Linux 3", "Checkout probe Linux 3" },
+                TlsClientDatabase.Load(file).Entries.Select(e => e.Label));
+        }
+
+        [Fact]
+        public async Task Listen_With_A_Name_As_Json_Holds_The_Entry()
+        {
+            await using var listener = await Listener.Start("--count", "1", "--json", "--name", "Checkout probe");
+
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            var client = JsonDocument.Parse(Assert.Single(TlsClientCommand.Lines(listener.Output))).RootElement;
+
+            Assert.Equal(
+                $"{TlsClientCommand.Capture("node-tls").Ja4};Checkout probe", client.GetProperty("entry").GetString());
+        }
+
+        [Fact]
+        public async Task Listen_Ends_With_Timeout()
+        {
+            await using var listener = await Listener.Start("--timeout", "1");
+
+            Assert.Equal(0, await listener.WaitForExit());
+            Assert.Equal(string.Empty, listener.Output);
+        }
+
+        [Theory]
+        [InlineData("--platform", "Linux")]
+        [InlineData("--client-version", "3")]
+        [InlineData("--append", "clients.txt")]
+        [InlineData("--name", "a;b")]
+        [InlineData("--name", "probe", "--platform", "line\nbreak")]
+        [InlineData("--count", "0")]
+        public async Task Listen_Rejects_Options_It_Cannot_Honour(params string[] args)
+        {
+            var (exitCode, output, error) = await TlsClientCommand.Run(
+                new[] { "listen", "-l", "127.0.0.1:0" }.Concat(args).ToArray());
+
+            Assert.Equal(1, exitCode);
+            Assert.Equal(string.Empty, output);
+            Assert.NotEqual(string.Empty, error);
+            Assert.DoesNotContain("Listening", error);
+        }
+
+        [Fact]
+        public async Task Listen_Rejects_A_File_To_Append_To_That_Is_Not_Valid()
+        {
+            var file = Path.Combine(_directory.FullName, "clients.txt");
+
+            await File.WriteAllTextAsync(file, "not an entry\n");
+
+            var (exitCode, _, error) = await TlsClientCommand.Run(
+                "listen", "-l", "127.0.0.1:0", "--name", "probe", "--append", file);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Line 1", error);
+            Assert.Equal("not an entry\n", await File.ReadAllTextAsync(file));
+        }
+    }
+}
