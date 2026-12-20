@@ -67,6 +67,15 @@ namespace Fluxzy.Rules.Filters
 
         public override string GenericName => "Filter collection";
 
+        public override void Init(StartupContext startupContext)
+        {
+            base.Init(startupContext);
+
+            foreach (var child in Children) {
+                child.Init(startupContext);
+            }
+        }
+
         protected override bool InternalApply(
             ExchangeContext? exchangeContext, IAuthority authority, IExchange? exchange,
             IFilteringContext? filteringContext)

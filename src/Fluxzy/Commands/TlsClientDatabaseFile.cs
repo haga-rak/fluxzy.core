@@ -1,6 +1,8 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
 using System;
+using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.CommandLine.IO;
 using System.IO;
 using System.Threading.Tasks;
@@ -24,6 +26,49 @@ namespace Fluxzy.Cli.Commands
         }
 
         public string Name => _file.Name;
+
+        /// <summary>
+        /// The database that --tls-client-db and --no-builtin-tls-clients ask for, on a
+        /// command that declares both. Null when they cannot be honoured: the reason is on
+        /// stderr and the exit code is set.
+        /// </summary>
+        public static TlsClientDatabase? FromOptions(InvocationContext context)
+        {
+            var file = context.Value<FileInfo?>("tls-client-db");
+            var noBuiltIn = context.Value<bool>("no-builtin-tls-clients");
+
+            string message;
+
+            if (file == null) {
+                if (!noBuiltIn) {
+                    return TlsClientDatabase.BuiltIn;
+                }
+
+                message = "--no-builtin-tls-clients needs --tls-client-db";
+            }
+            else {
+                try {
+                    return new TlsClientDatabaseFile(file, !noBuiltIn).Load();
+                }
+                catch (Exception ex) when (IsLoadError(ex)) {
+                    message = $"Error while reading tls-client-db : {ex.Message}";
+                }
+            }
+
+            context.Console.Error.Write(message + "\n");
+            context.ExitCode = 1;
+
+            return null;
+        }
+
+        /// <summary>
+        /// Declares --tls-client-db and --no-builtin-tls-clients on a command
+        /// </summary>
+        public static void AddOptions(Command command)
+        {
+            command.AddOption(StartCommandOptions.CreateTlsClientDatabaseOption());
+            command.AddOption(StartCommandOptions.CreateNoBuiltInTlsClientsOption());
+        }
 
         /// <summary>
         /// True for what <see cref="Load" /> throws when the file cannot be used

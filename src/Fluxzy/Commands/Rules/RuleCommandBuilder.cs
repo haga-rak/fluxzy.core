@@ -13,6 +13,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Fluxzy.Cli.Commands.Dissects.Json;
 using Fluxzy.Core;
+using Fluxzy.Core.ClientHello;
 using Fluxzy.Readers;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Documentation;
@@ -243,8 +244,16 @@ namespace Fluxzy.Cli.Commands.Rules
 
             command.AddArgument(fileArgument);
             command.AddOption(jsonOption);
+            TlsClientDatabaseFile.AddOptions(command);
 
             command.SetHandler(async context => {
+                // A filter on the name of a TLS client is checked against the clients start would know
+                var tlsClientDatabase = TlsClientDatabaseFile.FromOptions(context);
+
+                if (tlsClientDatabase == null) {
+                    return;
+                }
+
                 var console = context.Console;
                 var json = context.ParseResult.GetValueForOption(jsonOption);
                 var content = await ReadRuleContent(context.ParseResult.GetValueForArgument(fileArgument), console);
@@ -263,6 +272,7 @@ namespace Fluxzy.Cli.Commands.Rules
 
                     ruleCount = rules.Count;
                     setting.AddAlterationRules(rules);
+                    setting.SetTlsClientDatabase(tlsClientDatabase);
 
                     messages.AddRange(AggregateFluxzySettingAnalyzer.Instance.Validate(setting)
                         .Where(r => r.Level != ValidationRuleLevel.Information)
@@ -314,7 +324,8 @@ namespace Fluxzy.Cli.Commands.Rules
         {
             var command = new Command("test",
                 "Tell which exchanges of a capture the filter of each rule matches, without applying anything. " +
-                "A filter that depends on the live connection matches nothing");
+                "A filter that depends on the live connection matches nothing. A filter on the TLS fingerprint " +
+                "of the client needs a capture that holds the JA4 of its clients");
 
             var fileArgument = new Argument<string>("rule-file", "The rule file, - for stdin");
 
@@ -327,8 +338,16 @@ namespace Fluxzy.Cli.Commands.Rules
             command.AddArgument(fileArgument);
             command.AddArgument(captureArgument);
             command.AddOption(jsonOption);
+            TlsClientDatabaseFile.AddOptions(command);
 
             command.SetHandler(async context => {
+                var tlsClientDatabase = TlsClientDatabaseFile.FromOptions(context);
+
+                if (tlsClientDatabase == null) {
+                    return;
+                }
+
+                var setting = FluxzySetting.CreateDefault().SetTlsClientDatabase(tlsClientDatabase);
                 var console = context.Console;
                 var json = context.ParseResult.GetValueForOption(jsonOption);
                 var content = await ReadRuleContent(context.ParseResult.GetValueForArgument(fileArgument), console);
@@ -342,7 +361,11 @@ namespace Fluxzy.Cli.Commands.Rules
                         context.ParseResult.GetValueForArgument(captureArgument), importedArchives);
 
                     var exchanges = reader.ReadAllExchanges().OrderBy(e => e.Id).ToList();
-                    var results = rules.Select((rule, index) => Evaluate(index, rule, exchanges, reader)).ToList();
+                    var hasJa4 = exchanges.Any(e => e.ClientJa4 != null);
+
+                    var results = rules
+                                  .Select((rule, index) => Evaluate(index, rule, exchanges, reader, setting, hasJa4))
+                                  .ToList();
 
                     if (json) {
                         console.Out.Write(JsonSerializer.Serialize(new {
@@ -360,6 +383,10 @@ namespace Fluxzy.Cli.Commands.Rules
                             ? $"  not evaluated: {result.Error}\n"
                             : $"  {result.MatchCount} of {exchanges.Count} exchange(s)" +
                               (result.MatchCount == 0 ? "\n" : $": {string.Join(",", result.ExchangeIds)}\n"));
+
+                        if (result.Note != null) {
+                            console.Out.Write($"  note: {result.Note}\n");
+                        }
                     }
                 }
                 finally {
@@ -372,15 +399,24 @@ namespace Fluxzy.Cli.Commands.Rules
             return command;
         }
 
+        /// <summary>
+        /// True when the filter, or a filter it combines, reads the TLS fingerprint of the client
+        /// </summary>
+        private static bool ReadsClientFingerprint(Filter filter)
+        {
+            return filter is IClientHelloConsumer
+                   || (filter is FilterCollection collection && collection.Children.Any(ReadsClientFingerprint));
+        }
+
         private static RuleTestResult Evaluate(
-            int index, Rule rule, List<ExchangeInfo> exchanges, IArchiveReader reader)
+            int index, Rule rule, List<ExchangeInfo> exchanges, IArchiveReader reader, FluxzySetting setting,
+            bool captureHasJa4)
         {
             var ids = new List<int>();
             string? error = null;
 
             try {
-                rule.Filter.Init(new StartupContext(FluxzySetting.CreateDefault(),
-                    new VariableContext(), null!));
+                rule.Filter.Init(new StartupContext(setting, new VariableContext(), null!));
             }
             catch (Exception) {
                 // A filter that needs nothing at startup does not care
@@ -411,7 +447,12 @@ namespace Fluxzy.Cli.Commands.Rules
                 Action = rule.Action.FriendlyName,
                 MatchCount = ids.Count,
                 ExchangeIds = ids,
-                Error = error
+                Error = error,
+                Note = !captureHasJa4 && exchanges.Count != 0 && ReadsClientFingerprint(rule.Filter)
+                    ? "this filter reads the TLS fingerprint of the client, and no exchange of this capture " +
+                      "holds a JA4. Capture with --collect-fingerprint, or with a rule that reads the " +
+                      "fingerprint, to have it"
+                    : null
             };
         }
 
@@ -432,6 +473,8 @@ namespace Fluxzy.Cli.Commands.Rules
             public List<int> ExchangeIds { get; init; } = new();
 
             public string? Error { get; init; }
+
+            public string? Note { get; init; }
         }
     }
 }
