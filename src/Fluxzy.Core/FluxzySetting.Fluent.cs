@@ -636,6 +636,18 @@ namespace Fluxzy
         }
 
         /// <summary>
+        ///     Collect the TLS fingerprint of every client, even when no rule reads it, so that
+        ///     each exchange is archived with the JA4 of its client. Off by default: the
+        ///     fingerprint is then only collected while a rule reads it.
+        /// </summary>
+        public FluxzySetting SetCollectTlsClientFingerprint(bool value)
+        {
+            CollectTlsClientFingerprint = value;
+
+            return this;
+        }
+
+        /// <summary>
         ///     Set what an exchange that presents the TLS fingerprint of its client to the remote
         ///     (<c>MirrorClientFingerprintAction</c>) does with what the client offers and fluxzy
         ///     cannot negotiate: leave it out, or offer it and answer with a 528 when the handshake

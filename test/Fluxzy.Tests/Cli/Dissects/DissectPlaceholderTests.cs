@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Fluxzy.Misc.Streams;
+using Fluxzy.Tests._Fixtures;
 using Fluxzy.Tests.Cli.Scaffolding;
 using Xunit;
 
@@ -39,6 +40,41 @@ namespace Fluxzy.Tests.Cli.Dissects
 
             Assert.Equal(0, runResult.ExitCode);
             Assert.Equal(expected, runResult.StandardOutput.ReadAsString().TrimEnd('\r', '\n'));
+        }
+
+        [Fact]
+        public async Task Client_Ja4_Of_An_Archive_That_Has_It()
+        {
+            using var capture = await ClientJa4Capture.Create("chrome", setting => setting.SetCollectTlsClientFingerprint(true));
+
+            var runResult = await InternalRun(capture.Directory, "-f", "{client-ja4}");
+
+            Assert.Equal(0, runResult.ExitCode);
+            Assert.Equal(ClientJa4Capture.Fingerprint("chrome").Ja4, runResult.StandardOutput.ReadAsString().TrimEnd('\r', '\n'));
+        }
+
+        [Fact]
+        public async Task Client_Ja4_In_Json_Of_An_Archive_That_Has_It()
+        {
+            using var capture = await ClientJa4Capture.Create("chrome", setting => setting.SetCollectTlsClientFingerprint(true));
+
+            var runResult = await InternalRun(capture.Directory, "--json");
+
+            Assert.Equal(0, runResult.ExitCode);
+
+            using var document = JsonDocument.Parse(runResult.StandardOutput.ReadAsString());
+
+            Assert.Equal(ClientJa4Capture.Fingerprint("chrome").Ja4,
+                document.RootElement.EnumerateArray().Single().GetProperty("clientJa4").GetString());
+        }
+
+        [Fact]
+        public async Task Client_Ja4_Is_Empty_For_An_Archive_Without_It()
+        {
+            var runResult = await InternalRun(Archive, "-i", "99", "-f", "{client-ja4}");
+
+            Assert.Equal(0, runResult.ExitCode);
+            Assert.Equal(string.Empty, runResult.StandardOutput.ReadAsString().TrimEnd('\r', '\n'));
         }
 
         [Fact]

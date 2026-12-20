@@ -156,11 +156,23 @@ namespace Fluxzy.Core
         public Guid ProxyInstanceId { get; }
 
         /// <summary>
-        ///     Whether the active rules need the ClientHello of the clients, and how early.
-        ///     Follows the rules when they are updated at runtime.
+        ///     Whether the ClientHello of the clients is needed, and how early: by the active
+        ///     rules, which are followed when they are updated at runtime, or because the setting
+        ///     asks for the fingerprint of every client.
         /// </summary>
-        public ClientHelloCaptureMode ClientHelloCapture =>
-            _partitionedRules?.ClientHelloCapture ?? ClientHelloCaptureMode.None;
+        public ClientHelloCaptureMode ClientHelloCapture
+        {
+            get
+            {
+                var mode = _partitionedRules?.ClientHelloCapture ?? ClientHelloCaptureMode.None;
+
+                // The handshake is the cheapest place to read it, and early enough for the archive.
+                if (mode == ClientHelloCaptureMode.None && StartupSetting.CollectTlsClientFingerprint)
+                    return ClientHelloCaptureMode.InHandshake;
+
+                return mode;
+            }
+        }
 
         public ProxyConfiguration?  GetInternalProxyAuthentication()
         {
