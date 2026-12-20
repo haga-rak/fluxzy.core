@@ -17,16 +17,19 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
         private readonly ReadOnlyMemory<char> _source;
         private readonly bool _keepNonForwardableHeader;
         private readonly bool _splitCookies;
+        private readonly H2PseudoHeaderOrder _pseudoHeaderOrder;
 
         // Offset into _source where line parsing resumes.
         private int _sourcePos;
 
-        // Pseudo-headers produced from the first line (request: method/scheme/path; response: status).
+        // Pseudo-headers produced from the first line (request: method/scheme/path, and the
+        // authority when the Host header follows the request line; response: status).
         private int _pendingCount;
         private int _pendingIndex;
         private HeaderField _pending0;
         private HeaderField _pending1;
         private HeaderField _pending2;
+        private HeaderField _pending3;
 
         // Mid-cookie split state: offsets into _source of the remaining cookie value.
         private int _cookieRemainingStart;
@@ -37,17 +40,20 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
             ReadOnlyMemory<char> source,
             bool isHttps = true,
             bool keepNonForwardableHeader = false,
-            bool splitCookies = true)
+            bool splitCookies = true,
+            H2PseudoHeaderOrder pseudoHeaderOrder = default)
         {
             _source = source;
             _keepNonForwardableHeader = keepNonForwardableHeader;
             _splitCookies = splitCookies;
+            _pseudoHeaderOrder = pseudoHeaderOrder;
             _sourcePos = 0;
             _pendingIndex = 0;
             _pendingCount = 0;
             _pending0 = default;
             _pending1 = default;
             _pending2 = default;
+            _pending3 = default;
             _cookieRemainingStart = 0;
             _cookieRemainingEnd = 0;
             _splittingCookie = false;
@@ -68,6 +74,7 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                     0 => _pending0,
                     1 => _pending1,
                     2 => _pending2,
+                    3 => _pending3,
                     _ => default
                 };
                 _pendingIndex++;
@@ -301,12 +308,91 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
             var methodMem = line.Slice(0, firstSpace);
             var pathMem = line.Slice(pathStart, pathLength).RemoveProtocolAndAuthority();
 
-            _pending0 = new HeaderField(Http11Constants.MethodVerb, methodMem);
-            _pending1 = new HeaderField(
-                Http11Constants.SchemeVerb,
-                isHttps ? Http11Constants.HttpsVerb : Http11Constants.HttpVerb);
-            _pending2 = new HeaderField(Http11Constants.PathVerb, pathMem);
-            _pendingCount = 3;
+            // The authority can only take its place among the pseudo-headers when the Host
+            // header comes right after the request line, which is how fluxzy writes a request.
+            // Anywhere else, it is emitted where it stands.
+            var hasAuthority = TryTakeHostLine(out var authority);
+
+            for (var position = 0; position < 4; position++) {
+                switch (_pseudoHeaderOrder[position]) {
+                    case H2PseudoHeader.Method:
+                        AddPending(new HeaderField(Http11Constants.MethodVerb, methodMem));
+                        break;
+
+                    case H2PseudoHeader.Scheme:
+                        AddPending(new HeaderField(
+                            Http11Constants.SchemeVerb,
+                            isHttps ? Http11Constants.HttpsVerb : Http11Constants.HttpVerb));
+                        break;
+
+                    case H2PseudoHeader.Path:
+                        AddPending(new HeaderField(Http11Constants.PathVerb, pathMem));
+                        break;
+
+                    case H2PseudoHeader.Authority:
+                        if (hasAuthority)
+                            AddPending(new HeaderField(Http11Constants.AuthorityVerb, authority));
+
+                        break;
+                }
+            }
+        }
+
+        private void AddPending(HeaderField field)
+        {
+            switch (_pendingCount++) {
+                case 0:
+                    _pending0 = field;
+                    break;
+                case 1:
+                    _pending1 = field;
+                    break;
+                case 2:
+                    _pending2 = field;
+                    break;
+                default:
+                    _pending3 = field;
+                    break;
+            }
+        }
+
+        /// <summary>
+        ///     Consumes the line at the current position when it is the Host header.
+        /// </summary>
+        private bool TryTakeHostLine(out ReadOnlyMemory<char> value)
+        {
+            value = default;
+
+            var span = _source.Span;
+            var lineStart = SkipEmptyLines(span, _sourcePos);
+
+            if (lineStart >= span.Length)
+                return false;
+
+            var lineEnd = FindLineEnd(span, lineStart);
+            var colonRelative = span.Slice(lineStart, lineEnd - lineStart).IndexOf(':');
+
+            if (colonRelative < 0)
+                return false;
+
+            var name = span.Slice(lineStart, colonRelative).Trim(' ');
+
+            if (!name.Equals(Http11Constants.HostVerb.Span, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var valueStart = lineStart + colonRelative + 1;
+            var valueEnd = lineEnd;
+
+            while (valueStart < valueEnd && span[valueStart] == ' ')
+                valueStart++;
+
+            while (valueEnd > valueStart && span[valueEnd - 1] == ' ')
+                valueEnd--;
+
+            value = _source.Slice(valueStart, valueEnd - valueStart);
+            _sourcePos = lineEnd;
+
+            return true;
         }
 
         private void ParseResponseStatus(ReadOnlyMemory<char> line)

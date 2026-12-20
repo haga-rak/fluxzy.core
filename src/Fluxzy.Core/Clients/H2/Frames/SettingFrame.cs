@@ -71,6 +71,14 @@ namespace Fluxzy.Clients.H2.Frames
             return 6;
         }
 
+        internal static int WriteMultipleBody(Span<byte> buffer, ushort identifier, uint value)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(buffer, identifier);
+            BinaryPrimitives.WriteUInt32BigEndian(buffer.Slice(2), value);
+
+            return 6;
+        }
+
         public int BodyLength => Ack ? 0 : 6;
 
         public void Write(Stream stream)

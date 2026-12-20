@@ -10,44 +10,72 @@ namespace Fluxzy.Clients.H2
 {
     internal static class SettingHelper
     {
-        private static int WriteStartupSetting(Span<byte> buffer, H2StreamSetting h2Setting)
+        private const int FrameHeaderLength = 9;
+        private const int SettingLength = 6;
+        private const int WindowUpdateFrameLength = FrameHeaderLength + 4;
+        private const int PriorityFrameLength = FrameHeaderLength + 5;
+
+        private static int WriteStartupSetting(Span<byte> buffer, H2Fingerprint fingerprint)
         {
-            var written = 0;
-            var headerCount = 9; 
+            var settings = fingerprint.Settings;
+            var written = SettingFrame.WriteMultipleHeader(buffer, settings.Count);
 
-            // 5 bytes header
-
-            var totalSettingCount = 0;
-
-            foreach (var (settingIdentifier, value) in h2Setting.GetAnnouncementSettings()) {
-                written += SettingFrame.WriteMultipleBody(buffer.Slice(written + headerCount), settingIdentifier, value);
-                totalSettingCount++;
+            for (var i = 0; i < settings.Count; i++) {
+                written += SettingFrame.WriteMultipleBody(
+                    buffer.Slice(written), settings[i].Identifier, settings[i].Value);
             }
 
-            // 5 bytes header
-
-            written += SettingFrame.WriteMultipleHeader(buffer, totalSettingCount);
             return written;
         }
 
-        public static void WriteWelcomeSettings(byte [] preface, Stream innerStream, H2StreamSetting h2Setting)
+        /// <summary>
+        ///     Writes what a client sends when the connection opens, in the order clients send
+        ///     it: the preface, SETTINGS, the connection WINDOW_UPDATE, the PRIORITY frames.
+        /// </summary>
+        internal static int WriteWelcome(ReadOnlySpan<byte> preface, Span<byte> buffer, H2Fingerprint fingerprint)
         {
-            Span<byte> settingBuffer = stackalloc byte[512];
+            preface.CopyTo(buffer);
 
-            var written = 0;
+            var written = preface.Length;
 
-            preface.AsSpan().CopyTo(settingBuffer);
-            written += preface.Length;
-            written += WriteStartupSetting(settingBuffer.Slice(written), h2Setting);
+            written += WriteStartupSetting(buffer.Slice(written), fingerprint);
 
-            var windowSizeAnnounced = h2Setting.Local.WindowSize - 65535;
-
-            if (windowSizeAnnounced != 0) {
-                var windowFrame = new WindowUpdateFrame(windowSizeAnnounced, 0);
-                written += windowFrame.Write(settingBuffer.Slice(written));
+            if (fingerprint.ConnectionWindowIncrement != 0) {
+                written += new WindowUpdateFrame((int) fingerprint.ConnectionWindowIncrement, 0)
+                    .Write(buffer.Slice(written));
             }
 
-            innerStream.Write(settingBuffer[..written]);
+            var priorities = fingerprint.Priorities;
+
+            for (var i = 0; i < priorities.Count; i++) {
+                var priority = priorities[i].Priority;
+
+                written += new PriorityFrame(
+                        priorities[i].StreamIdentifier, priority.Exclusive, priority.StreamDependency,
+                        (byte) (priority.Weight - 1))
+                    .Write(buffer.Slice(written));
+            }
+
+            return written;
+        }
+
+        internal static int GetWelcomeLength(int prefaceLength, H2Fingerprint fingerprint)
+        {
+            return prefaceLength
+                   + FrameHeaderLength + fingerprint.Settings.Count * SettingLength
+                   + WindowUpdateFrameLength
+                   + fingerprint.Priorities.Count * PriorityFrameLength;
+        }
+
+        public static void WriteWelcomeSettings(byte [] preface, Stream innerStream, H2Fingerprint fingerprint)
+        {
+            var length = GetWelcomeLength(preface.Length, fingerprint);
+
+            Span<byte> welcomeBuffer = length <= 512 ? stackalloc byte[512] : new byte[length];
+
+            var written = WriteWelcome(preface, welcomeBuffer, fingerprint);
+
+            innerStream.Write(welcomeBuffer[..written]);
         }
 
         public static async Task WriteAckSetting(Stream innerStream)

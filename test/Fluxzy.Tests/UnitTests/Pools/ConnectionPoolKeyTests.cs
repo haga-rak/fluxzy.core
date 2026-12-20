@@ -290,6 +290,67 @@ namespace Fluxzy.Tests.UnitTests.Pools
         }
 
         [Fact]
+        public void A_Setting_With_The_Default_Fingerprint_Is_The_Default_H2_Setting()
+        {
+            AssertSame(Key(Secure), Key(Secure, h2Setting: WithFingerprint(H2Fingerprint.Default.AkamaiText)));
+        }
+
+        [Fact]
+        public void Two_Fingerprints_With_The_Same_Content_Are_The_Same_Key()
+        {
+            const string chrome = "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p";
+
+            AssertSame(
+                Key(Secure, h2Setting: WithFingerprint(chrome, new H2StreamPriority(256, 0, true))),
+                Key(Secure, h2Setting: WithFingerprint(chrome, new H2StreamPriority(256, 0, true))));
+        }
+
+        [Theory]
+        // The order of the settings, one the default does not send, one fluxzy does not know
+        [InlineData("2:0;1:65536;4:6291456;6:262144|6225921|0|m,s,p,a")]
+        [InlineData("1:65536;2:0;3:100;4:6291456;6:262144|6225921|0|m,s,p,a")]
+        [InlineData("1:65536;2:0;4:6291456;6:262144;9:1|6225921|0|m,s,p,a")]
+        // The connection window alone
+        [InlineData("1:65536;2:0;4:6291456;6:262144|15663105|0|m,s,p,a")]
+        [InlineData("1:65536;2:0;4:6291456;6:262144|0|0|m,s,p,a")]
+        // A PRIORITY frame, the order of the pseudo-headers
+        [InlineData("1:65536;2:0;4:6291456;6:262144|6225921|3:0:0:201|m,s,p,a")]
+        [InlineData("1:65536;2:0;4:6291456;6:262144|6225921|0|m,a,s,p")]
+        public void Each_Part_Of_The_H2_Fingerprint_Is_Part_Of_The_Key(string akamaiText)
+        {
+            AssertDifferent(Key(Secure), Key(Secure, h2Setting: WithFingerprint(akamaiText)));
+        }
+
+        [Fact]
+        public void What_The_Fingerprint_Text_Does_Not_Hold_Is_Part_Of_The_Key_Too()
+        {
+            var text = H2Fingerprint.Default.AkamaiText;
+
+            AssertDifferent(Key(Secure), Key(Secure, h2Setting: WithFingerprint(text, new H2StreamPriority(42))));
+            AssertDifferent(Key(Secure), Key(Secure, h2Setting: WithFingerprint(text, firstStreamIdentifier: 3)));
+        }
+
+        [Fact]
+        public void The_Key_Does_Not_Follow_A_Later_Change_Of_Fingerprint()
+        {
+            var setting = WithFingerprint("1:65536|0|0|m,a,s,p");
+            var key = Key(Secure, h2Setting: setting);
+
+            setting.Fingerprint = H2Fingerprint.Default;
+
+            AssertSame(Key(Secure, h2Setting: WithFingerprint("1:65536|0|0|m,a,s,p")), key);
+            AssertDifferent(Key(Secure), key);
+        }
+
+        private static H2StreamSetting WithFingerprint(
+            string akamaiText, H2StreamPriority? headersPriority = null, int firstStreamIdentifier = 1)
+        {
+            return new H2StreamSetting {
+                Fingerprint = H2Fingerprint.Parse(akamaiText, headersPriority, firstStreamIdentifier)
+            };
+        }
+
+        [Fact]
         public void A_Plain_Authority_Ignores_Tls_And_H2_Settings()
         {
             var plain = new Authority("example.com", 80, false);

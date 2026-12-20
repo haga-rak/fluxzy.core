@@ -26,6 +26,43 @@ namespace Fluxzy.Rules.Actions
             yield return (ImpersonateProfile.Parse(Firefox142Windows), Create_Firefox_142_Windows());
         }
 
+        /// <summary>
+        ///     What Chromium sends: <c>1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p</c>,
+        ///     with an exclusive priority of weight 256 in HEADERS.
+        /// </summary>
+        private static ImpersonateH2Setting CreateChromiumH2Settings()
+        {
+            return new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 6291456),
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxHeaderListSize, 262144),
+            }, true) {
+                InitialWindowSize = 15728640,
+                PseudoHeaderOrder = "m,a,s,p",
+                HeadersPriority = new ImpersonateH2Priority(256, 0, true)
+            };
+        }
+
+        /// <summary>
+        ///     What Firefox sends: <c>1:65536;2:0;4:131072;5:16384|12517377|0|m,p,a,s</c>,
+        ///     with a priority of weight 42 in HEADERS and a first request on stream 3.
+        /// </summary>
+        private static ImpersonateH2Setting CreateFirefoxH2Settings()
+        {
+            return new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 131072),
+                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxFrameSize, 16384),
+            }, true) {
+                InitialWindowSize = 12582912,
+                PseudoHeaderOrder = "m,p,a,s",
+                HeadersPriority = new ImpersonateH2Priority(42),
+                FirstStreamId = 3
+            };
+        }
+
         internal static ImpersonateConfiguration Create_Edge131_Windows()
         {
             var networkSettings = new ImpersonateNetworkSettings(
@@ -49,12 +86,7 @@ namespace Fluxzy.Rules.Actions
                 }
                 );
 
-            var h2Settings = new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 6291456),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxHeaderListSize, 262144),
-            }, true);
+            var h2Settings = CreateChromiumH2Settings();
 
             var headers = new List<ImpersonateHeader>
             {
@@ -103,12 +135,7 @@ namespace Fluxzy.Rules.Actions
                 }
                 );
 
-            var h2Settings = new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 6291456),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxHeaderListSize, 262144),
-            }, true);
+            var h2Settings = CreateChromiumH2Settings();
 
             var headers = new List<ImpersonateHeader>
             {
@@ -157,14 +184,7 @@ namespace Fluxzy.Rules.Actions
                 }
                 );
 
-            var h2Settings = new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 6291456),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxHeaderListSize, 262144),
-            }, true) {
-                InitialWindowSize = 15728640
-            };
+            var h2Settings = CreateChromiumH2Settings();
 
             var headers = new List<ImpersonateHeader>
             {
@@ -212,12 +232,7 @@ namespace Fluxzy.Rules.Actions
                 }
                 );
 
-            var h2Settings = new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 6291456),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxHeaderListSize, 262144),
-            }, true);
+            var h2Settings = CreateChromiumH2Settings();
 
             var headers = new List<ImpersonateHeader>
             {
@@ -264,12 +279,7 @@ namespace Fluxzy.Rules.Actions
                 },
                 null);
 
-            var h2Settings = new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 6291456),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxHeaderListSize, 262144),
-            }, true);
+            var h2Settings = CreateFirefoxH2Settings();
 
             var headers = new List<ImpersonateHeader>
             {
@@ -317,15 +327,7 @@ namespace Fluxzy.Rules.Actions
                     NamedGroup.secp256r1,
                 });
 
-            var h2Settings = new ImpersonateH2Setting(new List<ImpersonateH2SettingItem>() {
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsHeaderTableSize, 65536),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsEnablePush, 0),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsInitialWindowSize, 131072),
-                new ImpersonateH2SettingItem(SettingIdentifier.SettingsMaxFrameSize, 16384),
-            }, true)
-            {
-                InitialWindowSize = 12582912
-            };
+            var h2Settings = CreateFirefoxH2Settings();
 
             var headers = new List<ImpersonateHeader>
             {

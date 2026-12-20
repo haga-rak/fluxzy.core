@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Fluxzy.Clients.H2;
-using Fluxzy.Clients.H2.Frames;
 using Fluxzy.Clients.Ssl;
 using Fluxzy.Clients.Ssl.Mirror;
 using Fluxzy.Core;
@@ -26,7 +25,7 @@ namespace Fluxzy.Clients
     {
         private readonly TlsFingerPrint? _tlsFingerPrint;
         private readonly ClientHelloMirror? _clientHelloMirror;
-        private readonly H2Announcement _h2Announcement;
+        private readonly H2Fingerprint _h2Fingerprint;
 
         public ConnectionPoolKey(Authority authority, AdvancedTlsSettings? tlsSettings)
         {
@@ -36,7 +35,7 @@ namespace Fluxzy.Clients
                 // Neither a ClientHello nor HTTP/2 on a plain connection.
                 _tlsFingerPrint = null;
                 _clientHelloMirror = null;
-                _h2Announcement = H2Announcement.Default;
+                _h2Fingerprint = H2Fingerprint.Default;
 
                 return;
             }
@@ -45,7 +44,8 @@ namespace Fluxzy.Clients
             // does replaces the fingerprint, which then plays no part.
             _clientHelloMirror = tlsSettings?.ClientHelloMirror is { IsAvailable: true } mirror ? mirror : null;
             _tlsFingerPrint = _clientHelloMirror == null ? tlsSettings?.TlsFingerPrint : null;
-            _h2Announcement = H2Announcement.From(tlsSettings?.H2StreamSetting);
+            // No setting means the default one, as the pool builder creates it in that case.
+            _h2Fingerprint = tlsSettings?.H2StreamSetting?.ResolveFingerprint() ?? H2Fingerprint.Default;
         }
 
         public Authority Authority { get; }
@@ -58,7 +58,7 @@ namespace Fluxzy.Clients
         public bool Equals(ConnectionPoolKey other)
         {
             return Authority.Equals(other.Authority)
-                   && _h2Announcement.Equals(other._h2Announcement)
+                   && _h2Fingerprint.Equals(other._h2Fingerprint)
                    // One mirror per client fingerprint: the same instance means the same client.
                    && ReferenceEquals(_clientHelloMirror, other._clientHelloMirror)
                    && SendsSameClientHello(_tlsFingerPrint, other._tlsFingerPrint);
@@ -75,7 +75,7 @@ namespace Fluxzy.Clients
                 Authority,
                 _tlsFingerPrint == null ? 0 : StringComparer.Ordinal.GetHashCode(_tlsFingerPrint.Ja3Flat),
                 _clientHelloMirror == null ? 0 : RuntimeHelpers.GetHashCode(_clientHelloMirror),
-                _h2Announcement.GetHashCode());
+                _h2Fingerprint.GetHashCode());
         }
 
         /// <summary>
@@ -122,99 +122,6 @@ namespace Fluxzy.Clients
             }
 
             return true;
-        }
-
-        /// <summary>
-        ///     What an upstream HTTP/2 connection announces when it opens: the SETTINGS frame and
-        ///     the connection WINDOW_UPDATE that follows it.
-        /// </summary>
-        private readonly struct H2Announcement : IEquatable<H2Announcement>
-        {
-            private const int NotAnnounced = -1;
-
-            public static readonly H2Announcement Default = Read(new H2StreamSetting());
-
-            private readonly int _headerTableSize;
-            private readonly int _enablePush;
-            private readonly int _maxConcurrentStreams;
-            private readonly int _initialWindowSize;
-            private readonly int _maxFrameSize;
-            private readonly int _maxHeaderListSize;
-            private readonly int _connectionWindowSize;
-
-            private H2Announcement(
-                int headerTableSize, int enablePush, int maxConcurrentStreams, int initialWindowSize,
-                int maxFrameSize, int maxHeaderListSize, int connectionWindowSize)
-            {
-                _headerTableSize = headerTableSize;
-                _enablePush = enablePush;
-                _maxConcurrentStreams = maxConcurrentStreams;
-                _initialWindowSize = initialWindowSize;
-                _maxFrameSize = maxFrameSize;
-                _maxHeaderListSize = maxHeaderListSize;
-                _connectionWindowSize = connectionWindowSize;
-            }
-
-            /// <summary>
-            ///     No setting means the default one, as the pool builder creates it in that case.
-            /// </summary>
-            public static H2Announcement From(H2StreamSetting? setting)
-            {
-                return setting == null ? Default : Read(setting);
-            }
-
-            private static H2Announcement Read(H2StreamSetting setting)
-            {
-                // Same values as H2StreamSetting.GetAnnouncementSettings, without enumerating.
-                var announced = setting.AdvertiseSettings;
-                var local = setting.Local;
-
-                return new H2Announcement(
-                    announced.Contains(SettingIdentifier.SettingsHeaderTableSize)
-                        ? setting.SettingsHeaderTableSize
-                        : NotAnnounced,
-                    announced.Contains(SettingIdentifier.SettingsEnablePush)
-                        ? local.EnablePush ? 1 : 0
-                        : NotAnnounced,
-                    announced.Contains(SettingIdentifier.SettingsMaxConcurrentStreams)
-                        ? local.SettingsMaxConcurrentStreams
-                        : NotAnnounced,
-                    announced.Contains(SettingIdentifier.SettingsInitialWindowSize)
-                        ? local.WindowSize
-                        : NotAnnounced,
-                    announced.Contains(SettingIdentifier.SettingsMaxFrameSize)
-                        ? local.MaxFrameSize
-                        : NotAnnounced,
-                    announced.Contains(SettingIdentifier.SettingsMaxHeaderListSize)
-                        ? local.MaxHeaderListSize
-                        : NotAnnounced,
-                    // The connection WINDOW_UPDATE is computed from this value whether the
-                    // initial window size is announced or not.
-                    local.WindowSize);
-            }
-
-            public bool Equals(H2Announcement other)
-            {
-                return _headerTableSize == other._headerTableSize
-                       && _enablePush == other._enablePush
-                       && _maxConcurrentStreams == other._maxConcurrentStreams
-                       && _initialWindowSize == other._initialWindowSize
-                       && _maxFrameSize == other._maxFrameSize
-                       && _maxHeaderListSize == other._maxHeaderListSize
-                       && _connectionWindowSize == other._connectionWindowSize;
-            }
-
-            public override bool Equals(object? obj)
-            {
-                return obj is H2Announcement other && Equals(other);
-            }
-
-            public override int GetHashCode()
-            {
-                return HashCode.Combine(
-                    _headerTableSize, _enablePush, _maxConcurrentStreams, _initialWindowSize,
-                    _maxFrameSize, _maxHeaderListSize, _connectionWindowSize);
-            }
         }
     }
 }
