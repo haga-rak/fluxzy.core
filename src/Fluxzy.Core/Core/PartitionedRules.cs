@@ -32,6 +32,7 @@ namespace Fluxzy.Core
             AllRules = allRules;
             _byScope = BuildPartitions(allRules);
             ClientHelloCapture = GetClientHelloCapture(allRules, GetRulesForScope(FilterScope.OnAuthorityReceived));
+            ReadsClientH2Fingerprint = allRules.Any(ReadsH2Fingerprint);
         }
 
         /// <summary>
@@ -44,6 +45,11 @@ namespace Fluxzy.Core
         ///     <see cref="ClientHelloCaptureMode.None" /> when none of them does.
         /// </summary>
         public ClientHelloCaptureMode ClientHelloCapture { get; }
+
+        /// <summary>
+        ///     Whether one of the rules reads the HTTP/2 fingerprint of the client.
+        /// </summary>
+        public bool ReadsClientH2Fingerprint { get; }
 
         /// <summary>
         ///     Returns the rules that should execute for the given scope.
@@ -87,6 +93,19 @@ namespace Fluxzy.Core
             }
 
             return result;
+        }
+
+        private static bool ReadsH2Fingerprint(Rule rule)
+        {
+            return rule.Action is IClientH2FingerprintConsumer || ReadsH2Fingerprint(rule.Filter);
+        }
+
+        private static bool ReadsH2Fingerprint(Filter? filter)
+        {
+            if (filter is IClientH2FingerprintConsumer)
+                return true;
+
+            return filter is FilterCollection collection && collection.Children.Any(ReadsH2Fingerprint);
         }
 
         private static ClientHelloCaptureMode Max(ClientHelloCaptureMode current, ClientHelloCaptureMode? candidate)

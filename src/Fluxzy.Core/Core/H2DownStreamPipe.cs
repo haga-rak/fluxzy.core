@@ -78,11 +78,28 @@ namespace Fluxzy.Core
         private bool _goAwaySent;
         private int _expectedContinuationStreamId;
 
+        // Only touched by the read loop. Null when the fingerprint of the client is not
+        // collected, and again once it is complete.
+        private ClientH2FingerprintRecorder? _fingerprintRecorder;
+
+        /// <param name="idProvider"></param>
+        /// <param name="requestedAuthority"></param>
+        /// <param name="readStream"></param>
+        /// <param name="writeStream"></param>
+        /// <param name="contextBuilder"></param>
+        /// <param name="h2StreamSetting"></param>
+        /// <param name="fingerprintRecorder">
+        ///     Given by <see cref="ClientH2FingerprintCollector.Begin" /> when the fingerprint of
+        ///     the client is to be collected. <paramref name="contextBuilder" /> must be the one
+        ///     that call bound.
+        /// </param>
         public H2DownStreamPipe(
             IIdProvider idProvider,
             Authority requestedAuthority, Stream readStream, Stream writeStream,
-            IExchangeContextBuilder contextBuilder, H2StreamSetting? h2StreamSetting = null)
+            IExchangeContextBuilder contextBuilder, H2StreamSetting? h2StreamSetting = null,
+            ClientH2FingerprintRecorder? fingerprintRecorder = null)
         {
+            _fingerprintRecorder = fingerprintRecorder;
             _readStream = readStream;
             _writeStream = writeStream;
             _idProvider = idProvider;
@@ -98,6 +115,8 @@ namespace Fluxzy.Core
             var hPackDecoder =
                 new HPackDecoder(new DecodingContext(RequestedAuthority,
                     ArrayPoolMemoryProvider<char>.Default));
+
+            hPackDecoder.ReadsPseudoHeaderOrder = fingerprintRecorder != null;
 
             _headerEncoder = new HeaderEncoder(hPackEncoder, hPackDecoder, _h2StreamSetting);
             _ringBuffer = new CircularWriteBuffer(RingBufferCapacity, SignalWriteLoop);
@@ -290,6 +309,30 @@ namespace Fluxzy.Core
             return true;
         }
 
+        private static void RecordPriority(ClientH2FingerprintRecorder recorder, ref H2FrameReadResult frame)
+        {
+            if (frame.BodyLength != 5)
+                return;
+
+            var priorityFrame = frame.GetPriorityFrame();
+
+            recorder.OnPriority(
+                priorityFrame.StreamIdentifier, priorityFrame.Exclusive, priorityFrame.StreamDependency,
+                priorityFrame.Weight);
+        }
+
+        private static void RecordRequestHeaders(ClientH2FingerprintRecorder recorder, ref H2FrameReadResult frame)
+        {
+            var headersFrame = frame.GetHeadersFrame();
+
+            recorder.OnRequestHeaders(
+                frame.StreamIdentifier,
+                headersFrame.Priority
+                    ? new H2StreamPriority(
+                        headersFrame.Weight + 1, headersFrame.StreamDependency, headersFrame.Exclusive)
+                    : null);
+        }
+
         private async Task ReadLoop(CancellationToken token)
         {
             try {
@@ -330,6 +373,8 @@ namespace Fluxzy.Core
                     }
 
                     if (frame.BodyType == H2FrameType.Settings) {
+                        _fingerprintRecorder?.OnSettings(frame);
+
                         var sendAck = H2Helper.ProcessSettingFrame(_h2StreamSetting, frame, out var fatalError);
 
                         if (fatalError.HasValue) {
@@ -352,11 +397,19 @@ namespace Fluxzy.Core
                     }
 
                     if (frame.BodyType == H2FrameType.Priority) {
-                        // IGNORED
+                        // Not acted upon. It is part of what the client opens with.
+                        if (_fingerprintRecorder != null)
+                            RecordPriority(_fingerprintRecorder, ref frame);
+
                         continue;
                     }
 
                     if (frame.BodyType == H2FrameType.WindowUpdate) {
+                        if (_fingerprintRecorder != null && frame.StreamIdentifier == 0 && frame.BodyLength == 4) {
+                            _fingerprintRecorder.OnConnectionWindowUpdate(
+                                frame.GetWindowUpdateFrame().WindowSizeIncrement);
+                        }
+
                         HandleWindowUpdate(ref frame);
                         continue;
                     }
@@ -425,6 +478,9 @@ namespace Fluxzy.Core
 
                         if (!frame.GetHeadersFrame().EndHeaders)
                             _expectedContinuationStreamId = frame.StreamIdentifier;
+
+                        if (_fingerprintRecorder != null)
+                            RecordRequestHeaders(_fingerprintRecorder, ref frame);
                     }
 
                     if (frame.BodyType == H2FrameType.Continuation) {
@@ -486,7 +542,13 @@ namespace Fluxzy.Core
                         }
 
                         var exchange = await worker.CreateExchange(_idProvider, _contextBuilder,
-                            RequestedAuthority, true).ConfigureAwait(false);
+                            RequestedAuthority, true, _fingerprintRecorder).ConfigureAwait(false);
+
+                        if (_fingerprintRecorder != null) {
+                            // The first request is read: the fingerprint is what came up to here.
+                            _fingerprintRecorder = null;
+                            _headerEncoder.Decoder.ReadsPseudoHeaderOrder = false;
+                        }
 
                         _exchangeChannel.Writer.TryWrite(exchange);
                     }

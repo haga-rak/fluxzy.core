@@ -26,6 +26,7 @@ namespace Fluxzy.Core
 
             // Set before the rules run, so that they can read it.
             context.ClientHello = state.ClientHello;
+            context.ClientH2Fingerprint = state.ClientH2Fingerprint;
 
             await _runtimeSetting.EnforceRules(context, FilterScope.OnAuthorityReceived).ConfigureAwait(false);
 

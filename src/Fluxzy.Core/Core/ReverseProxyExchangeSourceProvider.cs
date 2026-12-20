@@ -29,6 +29,7 @@ namespace Fluxzy.Core
         private readonly bool _serveH2;
         private readonly IExchangeContextBuilder _contextBuilder;
         private readonly ClientHelloCollector _clientHelloCollector;
+        private readonly ClientH2FingerprintCollector _clientH2FingerprintCollector;
 
         private static readonly string TransparentExchangeConnectHeaderTemplate =
             $"CONNECT {{0}}:{{1}} HTTP/1.1\r\n" +
@@ -37,10 +38,12 @@ namespace Fluxzy.Core
 
         public ReverseProxyExchangeSourceProvider(ICertificateProvider certificateProvider, IIdProvider idProvider,
             int? reverseModeForcedPort, bool serveH2, IExchangeContextBuilder contextBuilder,
-            ClientHelloCollector? clientHelloCollector = null)
+            ClientHelloCollector? clientHelloCollector = null,
+            ClientH2FingerprintCollector? clientH2FingerprintCollector = null)
                 : base(idProvider)
         {
             _clientHelloCollector = clientHelloCollector ?? ClientHelloCollector.Disabled;
+            _clientH2FingerprintCollector = clientH2FingerprintCollector ?? ClientH2FingerprintCollector.Disabled;
             _certificateProvider = certificateProvider;
             _idProvider = idProvider;
             _reverseModeForcedPort = reverseModeForcedPort;
@@ -125,7 +128,10 @@ namespace Fluxzy.Core
             IDownStreamPipe downStreamPipe;
 
             if (secureStream.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2) {
-                var h2Pipe = new H2DownStreamPipe(_idProvider, authority, secureStream, secureStream, contextBuilder);
+                var fingerprintRecorder = _clientH2FingerprintCollector.Begin(ref contextBuilder);
+
+                var h2Pipe = new H2DownStreamPipe(_idProvider, authority, secureStream, secureStream, contextBuilder,
+                    fingerprintRecorder: fingerprintRecorder);
 
                 using var rsBuffer = RsBuffer.Allocate(1024);
                 await h2Pipe.Init(rsBuffer);

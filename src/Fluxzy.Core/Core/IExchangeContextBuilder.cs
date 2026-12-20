@@ -18,6 +18,7 @@ namespace Fluxzy.Core
             var context = await Create(authority, secure).ConfigureAwait(false);
 
             context.ClientHello ??= state.ClientHello;
+            context.ClientH2Fingerprint ??= state.ClientH2Fingerprint;
             context.RemoteHostIp ??= state.PinnedIp;
 
             return context;

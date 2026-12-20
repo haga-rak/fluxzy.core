@@ -2,6 +2,7 @@
 
 using System.Net;
 using System.Threading.Tasks;
+using Fluxzy.Clients.H2;
 using Fluxzy.Core.ClientHello;
 
 namespace Fluxzy.Core
@@ -16,6 +17,13 @@ namespace Fluxzy.Core
         ///     Null when it was not collected or could not be parsed.
         /// </summary>
         public TlsClientHelloFingerprint? ClientHello { get; set; }
+
+        /// <summary>
+        ///     The HTTP/2 fingerprint of the client, known once its first request is read.
+        ///     Null before that, when it is not collected, when the client sent more than a
+        ///     fingerprint holds, or when the connection does not speak HTTP/2.
+        /// </summary>
+        public H2Fingerprint? ClientH2Fingerprint { get; set; }
 
         /// <summary>
         ///     The IP the client asked to reach, when the authority was renamed after the server
@@ -38,6 +46,8 @@ namespace Fluxzy.Core
             _inner = inner;
             _state = state;
         }
+
+        public DownstreamConnectionState State => _state;
 
         public ValueTask<ExchangeContext> Create(Authority authority, bool secure)
         {

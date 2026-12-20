@@ -44,6 +44,18 @@ namespace Fluxzy.Clients.H2.Encoder
 
         public DecodingContext Context { get; }
 
+        /// <summary>
+        ///     When set, each header block decoded by <see cref="Decode" /> leaves the order of
+        ///     its pseudo-headers in <see cref="PseudoHeaderOrder" />.
+        /// </summary>
+        internal bool ReadsPseudoHeaderOrder { get; set; }
+
+        /// <summary>
+        ///     The order of the pseudo-headers of the last request decoded while
+        ///     <see cref="ReadsPseudoHeaderOrder" /> was set.
+        /// </summary>
+        internal H2PseudoHeaderOrder PseudoHeaderOrder { get; private set; }
+
         public void Dispose()
         {
         }
@@ -65,6 +77,9 @@ namespace Fluxzy.Clients.H2.Encoder
 
                     headerContent = headerContent.Slice(readen);
                 }
+
+                if (ReadsPseudoHeaderOrder)
+                    PseudoHeaderOrder = ReadPseudoHeaderOrder(_tempEntries);
 
                 return Http11Parser.Write(_tempEntries, buffer);
             }
@@ -92,6 +107,52 @@ namespace Fluxzy.Clients.H2.Encoder
             }
 
             return result;
+        }
+
+        /// <summary>
+        ///     The order of the pseudo-headers of a request. The ones the request does not have,
+        ///     as with CONNECT, come after the others in the order method, scheme, path, authority.
+        /// </summary>
+        internal static H2PseudoHeaderOrder ReadPseudoHeaderOrder(IReadOnlyList<HeaderField> fields)
+        {
+            Span<H2PseudoHeader> order = stackalloc H2PseudoHeader[4];
+
+            var count = 0;
+            var seen = 0;
+
+            for (var i = 0; i < fields.Count && count < 4; i++) {
+                var name = fields[i].Name.Span;
+
+                // Pseudo-headers come before the others (RFC 9113, 8.3).
+                if (name.Length == 0 || name[0] != ':')
+                    break;
+
+                H2PseudoHeader header;
+
+                if (name.SequenceEqual(":method"))
+                    header = H2PseudoHeader.Method;
+                else if (name.SequenceEqual(":scheme"))
+                    header = H2PseudoHeader.Scheme;
+                else if (name.SequenceEqual(":path"))
+                    header = H2PseudoHeader.Path;
+                else if (name.SequenceEqual(":authority"))
+                    header = H2PseudoHeader.Authority;
+                else
+                    continue;
+
+                if ((seen & (1 << (int) header)) != 0)
+                    continue;
+
+                seen |= 1 << (int) header;
+                order[count++] = header;
+            }
+
+            for (var header = 0; header < 4 && count < 4; header++) {
+                if ((seen & (1 << header)) == 0)
+                    order[count++] = (H2PseudoHeader) header;
+            }
+
+            return new H2PseudoHeaderOrder(order[0], order[1], order[2], order[3]);
         }
 
         private HeaderField ReadNextField(in ReadOnlySpan<byte> buffer, out int bytesReaden)

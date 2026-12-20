@@ -31,6 +31,7 @@ namespace Fluxzy.Core
         private readonly SecureConnectionUpdater _secureConnectionUpdater;
         private readonly bool _recoverHostNameFromSni;
         private readonly ClientHelloCollector _clientHelloCollector;
+        private readonly ClientH2FingerprintCollector _clientH2FingerprintCollector;
         private readonly int _attemptCount;
 
         public FromProxyConnectSourceProvider(
@@ -38,10 +39,12 @@ namespace Fluxzy.Core
             IIdProvider idProvider, ProxyAuthenticationMethod proxyAuthenticationMethod,
             IExchangeContextBuilder contextBuilder,
             bool recoverHostNameFromSni = false,
-            ClientHelloCollector? clientHelloCollector = null) :
+            ClientHelloCollector? clientHelloCollector = null,
+            ClientH2FingerprintCollector? clientH2FingerprintCollector = null) :
             base (idProvider)
         {
             _clientHelloCollector = clientHelloCollector ?? ClientHelloCollector.Disabled;
+            _clientH2FingerprintCollector = clientH2FingerprintCollector ?? ClientH2FingerprintCollector.Disabled;
             _secureConnectionUpdater = secureConnectionUpdater;
             _idProvider = idProvider;
             _proxyAuthenticationMethod = proxyAuthenticationMethod;
@@ -175,8 +178,11 @@ namespace Fluxzy.Core
                 IDownStreamPipe downStreamPipe;
 
                 if (authenticateResult.NegotiatedApplicationProtocol == System.Net.Security.SslApplicationProtocol.Http2) {
+                    var fingerprintRecorder = _clientH2FingerprintCollector.Begin(ref contextBuilder);
+
                     var h2Pipe = new H2DownStreamPipe(_idProvider, authority,
-                        authenticateResult.InStream, authenticateResult.OutStream, contextBuilder);
+                        authenticateResult.InStream, authenticateResult.OutStream, contextBuilder,
+                        fingerprintRecorder: fingerprintRecorder);
 
                     using var rsBuffer = RsBuffer.Allocate(1024);
                     await h2Pipe.Init(rsBuffer);
