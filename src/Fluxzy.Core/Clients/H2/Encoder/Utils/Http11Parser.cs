@@ -97,6 +97,9 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
             var hasStatus = false;
             var hasPath = false;
             var hasAuthority = false;
+            var cookieOffset = 0;
+            var cookieOffsetBuffer = cookieBuffer;
+            var hasCookie = false;
 
             foreach (var entry in entries) {
                 var name = entry.Name;
@@ -116,6 +119,14 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                 else if (name.Span.Equals(Http11Constants.AuthorityVerb.Span, StringComparison.OrdinalIgnoreCase)) {
                     authority = entry;
                     hasAuthority = true;
+                }
+                else if (name.Span.Equals(Http11Constants.CookieVerb.Span, StringComparison.OrdinalIgnoreCase)) {
+                    // The cookie fields become one line, joined with "; "
+                    if (hasCookie)
+                        SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, "; ");
+
+                    SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, entry.Value.Span);
+                    hasCookie = true;
                 }
             }
 
@@ -156,20 +167,20 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
             }
 
-            // Write non-pseudo headers and join cookies in a single pass
-            var cookieOffset = 0;
-            var cookieOffsetBuffer = cookieBuffer;
-            var hasCookie = false;
+            // Write non-pseudo headers. The Cookie line goes where the first cookie field
+            // was, so that the headers around it keep their place.
+            var cookieWritten = false;
 
             foreach (var entry in entries) {
                 if (entry.Name.Span.Equals(Http11Constants.CookieVerb.Span, StringComparison.OrdinalIgnoreCase)) {
-                    // Accumulate cookie values with "; " separator
-                    if (hasCookie) {
-                        SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, "; ");
-                    }
+                    if (!cookieWritten) {
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, Http11Constants.CookieVerb.Span);
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, ": ");
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, cookieBuffer.Slice(0, cookieOffset));
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
 
-                    SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, entry.Value.Span);
-                    hasCookie = true;
+                        cookieWritten = true;
+                    }
 
                     continue;
                 }
@@ -180,14 +191,6 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, entry.Name.Span);
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, ": ");
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, entry.Value.Span);
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
-            }
-
-            if (hasCookie) {
-                var cookieValue = cookieBuffer.Slice(0, cookieOffset);
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, Http11Constants.CookieVerb.Span);
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, ": ");
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, cookieValue);
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
             }
 
@@ -209,6 +212,9 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
             var hasStatus = false;
             var hasPath = false;
             var hasAuthority = false;
+            var cookieOffset = 0;
+            var cookieOffsetBuffer = cookieBuffer;
+            var hasCookie = false;
 
             foreach (var entry in entries) {
                 var name = entry.Name;
@@ -228,6 +234,14 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                 else if (name.Span.Equals(Http11Constants.AuthorityVerb.Span, StringComparison.OrdinalIgnoreCase)) {
                     authority = entry;
                     hasAuthority = true;
+                }
+                else if (name.Span.Equals(Http11Constants.CookieVerb.Span, StringComparison.OrdinalIgnoreCase)) {
+                    // The cookie fields become one line, joined with "; "
+                    if (hasCookie)
+                        SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, "; ");
+
+                    SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, entry.Value.Span);
+                    hasCookie = true;
                 }
             }
 
@@ -268,19 +282,20 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
             }
 
-            // Write non-pseudo headers and join cookies in a single pass
-            var cookieOffset = 0;
-            var cookieOffsetBuffer = cookieBuffer;
-            var hasCookie = false;
+            // Write non-pseudo headers. The Cookie line goes where the first cookie field
+            // was, so that the headers around it keep their place.
+            var cookieWritten = false;
 
             foreach (var entry in entries) {
                 if (entry.Name.Span.Equals(Http11Constants.CookieVerb.Span, StringComparison.OrdinalIgnoreCase)) {
-                    if (hasCookie) {
-                        SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, "; ");
-                    }
+                    if (!cookieWritten) {
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, Http11Constants.CookieVerb.Span);
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, ": ");
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, cookieBuffer.Slice(0, cookieOffset));
+                        SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
 
-                    SpanCharsHelper.Concat(ref cookieOffsetBuffer, ref cookieOffset, entry.Value.Span);
-                    hasCookie = true;
+                        cookieWritten = true;
+                    }
 
                     continue;
                 }
@@ -291,14 +306,6 @@ namespace Fluxzy.Clients.H2.Encoder.Utils
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, entry.Name.Span);
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, ": ");
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, entry.Value.Span);
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
-            }
-
-            if (hasCookie) {
-                var cookieValue = cookieBuffer.Slice(0, cookieOffset);
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, Http11Constants.CookieVerb.Span);
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, ": ");
-                SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, cookieValue);
                 SpanCharsHelper.Concat(ref offsetBuffer, ref totalWritten, "\r\n");
             }
 
