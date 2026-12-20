@@ -25,7 +25,8 @@ namespace Fluxzy.Tests._Fixtures
     internal static class TlsShapedClient
     {
         public static async Task<ShapedResponse> Get(
-            IPEndPoint proxy, string host, int port, string path, AdvancedTlsSettings settings)
+            IPEndPoint proxy, string host, int port, string path, AdvancedTlsSettings settings,
+            string? userAgent = null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using var client = new TcpClient();
@@ -42,16 +43,40 @@ namespace Fluxzy.Tests._Fixtures
             if (!connectResponse.StartsWith("HTTP/1.1 200", StringComparison.Ordinal))
                 throw new InvalidOperationException($"The proxy refused the tunnel: {connectResponse}");
 
+            return await Get(stream, host, port, path, settings, userAgent, timeout.Token);
+        }
+
+        /// <summary>
+        ///     The same request, sent to a TLS server without a proxy in between.
+        /// </summary>
+        public static async Task<ShapedResponse> GetDirect(
+            IPEndPoint server, string host, string path, AdvancedTlsSettings settings, string? userAgent = null)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var client = new TcpClient();
+
+            await client.ConnectAsync(server.Address, server.Port, timeout.Token);
+
+            return await Get(client.GetStream(), host, server.Port, path, settings, userAgent, timeout.Token);
+        }
+
+        private static async Task<ShapedResponse> Get(
+            Stream stream, string host, int port, string path, AdvancedTlsSettings settings, string? userAgent,
+            CancellationToken token)
+        {
             var options = new SslConnectionBuilderOptions(
                 host, SslProtocols.None, UpstreamHelloRecorder.Http2AndHttp11, null, true, null, false, settings);
 
             using var connection = await new BouncyCastleConnectionBuilder().AuthenticateAsClient(
-                stream, options, _ => { }, timeout.Token);
+                stream, options, _ => { }, token);
+
+            var userAgentHeader = userAgent == null ? string.Empty : $"User-Agent: {userAgent}\r\n";
 
             await connection.Stream.WriteAsync(Encoding.ASCII.GetBytes(
-                $"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"), timeout.Token);
+                $"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\n{userAgentHeader}Connection: close\r\n\r\n"),
+                token);
 
-            var header = await ReadHeader(connection.Stream, timeout.Token);
+            var header = await ReadHeader(connection.Stream, token);
             var lines = header.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 

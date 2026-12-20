@@ -29,9 +29,9 @@ namespace Fluxzy.Core.ClientHello
                 throw new ArgumentException("The name of a TLS client cannot be empty", nameof(name));
 
             Ja4 = ja4;
-            Name = name;
-            Platform = NullIfBlank(platform);
-            Version = NullIfBlank(version);
+            Name = CheckField(name, nameof(name))!;
+            Platform = CheckField(NullIfBlank(platform), nameof(platform));
+            Version = CheckField(NullIfBlank(version), nameof(version));
 
             Label = Name;
 
@@ -98,6 +98,29 @@ namespace Fluxzy.Core.ClientHello
         public override string ToString()
         {
             return $"{Ja4} {Label}";
+        }
+
+        /// <summary>
+        ///     The entry as a line of the text form of a database, that
+        ///     <see cref="TlsClientDatabase.Parse" /> reads back: <c>ja4;name;platform;version</c>,
+        ///     without the fields left at the end that the entry does not have.
+        /// </summary>
+        public string ToLine()
+        {
+            if (Version != null)
+                return $"{Ja4};{Name};{Platform};{Version}";
+
+            return Platform != null ? $"{Ja4};{Name};{Platform}" : $"{Ja4};{Name}";
+        }
+
+        // A field that holds the separator or a line break would not be read back.
+        private static string? CheckField(string? value, string parameterName)
+        {
+            if (value != null && value.AsSpan().IndexOfAny(';', '\r', '\n') >= 0)
+                throw new ArgumentException(
+                    $"`{value}` cannot be in a TLS client entry: no `;` and no line break", parameterName);
+
+            return value;
         }
 
         private static string? NullIfBlank(string? value)
