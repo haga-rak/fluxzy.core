@@ -62,7 +62,17 @@ namespace Fluxzy.Clients.H2
             int length, int streamIdentifier, bool first, bool endStream,
             bool endHeader)
         {
+            return BuildHeaderFrameHeader(length, streamIdentifier, first, endStream, endHeader, false);
+        }
+
+        internal static H2Frame BuildHeaderFrameHeader(
+            int length, int streamIdentifier, bool first, bool endStream,
+            bool endHeader, bool priority)
+        {
             HeaderFlags flags = 0;
+
+            if (priority)
+                flags |= HeaderFlags.Priority;
 
             if (endStream)
                 flags |= HeaderFlags.EndStream;

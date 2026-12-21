@@ -16,17 +16,33 @@ namespace Fluxzy.Clients.H2
         private readonly SemaphoreSlim _maxConcurrentStreamBarrier;
         private readonly ConcurrentDictionary<int, StreamWorker> _runningStreams = new();
 
-        private int _lastStreamIdentifier = -1;
+        private int _lastStreamIdentifier;
         private volatile bool _draining;
 
         private int _overallWindowSize;
+
+        private readonly int _connectionWindowUpdateThreshold;
 
         public StreamPool(StreamContext context)
         {
             Context = context;
             _maxConcurrentStreamBarrier = new SemaphoreSlim(context.Setting.Remote.SettingsMaxConcurrentStreams);
 
-            _overallWindowSize = context.Setting.Local.WindowSize - context.Setting.Local.MaxFrameSize;
+            // Stream identifiers go two by two from the first one.
+            _lastStreamIdentifier = context.Fingerprint.FirstStreamIdentifier - 2;
+
+            var connectionWindowSize = context.Fingerprint.ConnectionWindowSize;
+
+            _connectionWindowUpdateThreshold = (int) (0.5 * connectionWindowSize);
+
+            // The count of received bytes starts almost one window ahead, so the first DATA
+            // frame is answered with a WINDOW_UPDATE of about a full window. With a window
+            // large enough for that update to take it above what the protocol allows, which
+            // the remote answers with FLOW_CONTROL_ERROR, the count starts at zero.
+            var headStart = connectionWindowSize - context.Setting.Local.MaxFrameSize;
+
+            _overallWindowSize =
+                (long) connectionWindowSize + headStart + H2Helper.MaxMaxFrameSize <= int.MaxValue ? headStart : 0;
         }
 
         public StreamContext Context { get; }
@@ -166,9 +182,7 @@ namespace Fluxzy.Clients.H2
         public int ShouldWindowUpdate(int dataLength)
         {
             var newValue = Interlocked.Add(ref _overallWindowSize, dataLength);
-            var threshold = (int)(0.5 * Context.Setting.Local.WindowSize);
-
-            if (newValue > threshold) {
+            if (newValue > _connectionWindowUpdateThreshold) {
                 // CAS to claim the accumulated value
                 var claimed = Interlocked.Exchange(ref _overallWindowSize, 0);
 

@@ -16,6 +16,15 @@ namespace Fluxzy.Clients.H2.Frames
             Weight = data[4];
         }
 
+        /// <param name="weight">The value the frame holds: the weight of the stream minus one</param>
+        public PriorityFrame(int streamIdentifier, bool exclusive, int streamDependency, byte weight)
+        {
+            StreamIdentifier = streamIdentifier;
+            Exclusive = exclusive;
+            StreamDependency = streamDependency;
+            Weight = weight;
+        }
+
         public int StreamIdentifier { get; }
 
         public bool Exclusive { get; }

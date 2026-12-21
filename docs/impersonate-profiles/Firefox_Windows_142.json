@@ -42,7 +42,14 @@
       }
     ],
     "removeDefaultValues": true,
-    "initialWindowSize": 12582912
+    "initialWindowSize": 12582912,
+    "pseudoHeaderOrder": "m,p,a,s",
+    "headersPriority": {
+      "weight": 42,
+      "streamDependency": 0,
+      "exclusive": false
+    },
+    "firstStreamId": 3
   },
   "headers": [
     {

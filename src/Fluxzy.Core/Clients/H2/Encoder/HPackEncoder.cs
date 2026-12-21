@@ -40,12 +40,20 @@ namespace Fluxzy.Clients.H2.Encoder
 
         public ReadOnlySpan<byte> Encode(ReadOnlyMemory<char> headerContent, Span<byte> buffer, bool isHttps = true)
         {
+            return Encode(headerContent, buffer, isHttps, default);
+        }
+
+        /// <param name="pseudoHeaderOrder">The order of the pseudo-headers when the header block is a request</param>
+        internal ReadOnlySpan<byte> Encode(
+            ReadOnlyMemory<char> headerContent, Span<byte> buffer, bool isHttps,
+            H2PseudoHeaderOrder pseudoHeaderOrder)
+        {
             var offset = 0;
 
             // Hot path: stream parse + encode in a single pass via a ref-struct enumerator,
             // avoiding the List<HeaderField> and iterator-state-machine allocations that used
             // to dominate the per-request cost.
-            var reader = new Http11HeaderReader(headerContent, isHttps);
+            var reader = new Http11HeaderReader(headerContent, isHttps, pseudoHeaderOrder: pseudoHeaderOrder);
 
             while (reader.MoveNext()) {
                 if (reader.Current.Name.Span.Equals(Http11Constants.TransferEncodingVerb.Span, StringComparison.OrdinalIgnoreCase))

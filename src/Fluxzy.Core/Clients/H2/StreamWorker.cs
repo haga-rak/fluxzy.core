@@ -66,7 +66,7 @@ namespace Fluxzy.Clients.H2
             Parent = parent;
             _exchange = exchange;
             _resetTokenSource = resetTokenSource;
-            _streamWindowUpdateThreshold = Math.Max(1, parent.Context.Setting.EffectiveLocalStreamWindow / 2);
+            _streamWindowUpdateThreshold = Math.Max(1, parent.Context.Fingerprint.StreamWindowSize / 2);
 
             RemoteWindowSize = new WindowSizeHolder(parent.Context.Setting.Remote.WindowSize,
                 streamIdentifier);
@@ -387,7 +387,7 @@ namespace Fluxzy.Clients.H2
                 return;
 
             // Grow up to the negotiated MaxHeaderListSize
-            var maxAllowed = Parent.Context.Setting.Local.MaxHeaderListSize;
+            var maxAllowed = Parent.Context.MaxHeaderListSize;
 
             if (requiredLength > maxAllowed)
                 throw new H2Exception(

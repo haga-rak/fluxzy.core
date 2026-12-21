@@ -65,13 +65,30 @@ namespace Fluxzy.Clients.H2
         };
 
         /// <summary>
-        ///     Stream window as seen by the peer: RFC 9113 default applies when
-        ///     SettingsInitialWindowSize is not advertised.
+        ///     What a connection to a remote sends when it opens, and how its requests are
+        ///     shaped. When set, it replaces what <see cref="AdvertiseSettings" /> and
+        ///     <see cref="Local" /> describe: these can only express known settings in
+        ///     ascending order and a connection window equal to the stream window.
         /// </summary>
-        internal int EffectiveLocalStreamWindow =>
-            AdvertiseSettings.Contains(SettingIdentifier.SettingsInitialWindowSize)
-                ? Local.WindowSize
-                : 65535;
+        public H2Fingerprint? Fingerprint { get; set; }
+
+        /// <summary>
+        ///     <see cref="Fingerprint" />, or the one <see cref="AdvertiseSettings" /> and
+        ///     <see cref="Local" /> describe when none is set.
+        /// </summary>
+        internal H2Fingerprint ResolveFingerprint()
+        {
+            if (Fingerprint != null)
+                return Fingerprint;
+
+            var settings = new List<H2SettingValue>(6);
+
+            foreach (var (identifier, value) in GetAnnouncementSettings()) {
+                settings.Add(new H2SettingValue(identifier, (uint) Math.Max(0, value)));
+            }
+
+            return new H2Fingerprint(settings, (uint) Math.Max(0, Local.WindowSize - 65535));
+        }
 
         public IEnumerable<(SettingIdentifier SettingIdentifier, int Value)> GetAnnouncementSettings()
         {

@@ -30,15 +30,22 @@
       },
       {
         "identifier": 4,
-        "value": 6291456
+        "value": 131072
       },
       {
-        "identifier": 6,
-        "value": 262144
+        "identifier": 5,
+        "value": 16384
       }
     ],
     "removeDefaultValues": true,
-    "initialWindowSize": null
+    "initialWindowSize": 12582912,
+    "pseudoHeaderOrder": "m,p,a,s",
+    "headersPriority": {
+      "weight": 42,
+      "streamDependency": 0,
+      "exclusive": false
+    },
+    "firstStreamId": 3
   },
   "headers": [
     {

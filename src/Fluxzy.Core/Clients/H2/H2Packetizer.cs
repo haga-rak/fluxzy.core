@@ -2,6 +2,7 @@
 
 using System;
 using Fluxzy.Clients.H2.Frames;
+using Fluxzy.Misc;
 
 namespace Fluxzy.Clients.H2
 {
@@ -24,13 +25,30 @@ namespace Fluxzy.Clients.H2
             Span<byte> buffer, bool endStream, int streamIdentifier,
             int maxFrameSize, int streamDependency = 0)
         {
+            return PacketizeHeader(rawData, buffer, endStream, streamIdentifier, maxFrameSize, streamDependency, null);
+        }
+
+        /// <summary>
+        ///     Length of the priority fields a HEADERS frame holds before the header block.
+        /// </summary>
+        internal const int PriorityLength = 5;
+
+        /// <param name="priority">
+        ///     When set, the HEADERS frame carries this priority. CONTINUATION frames never do.
+        /// </param>
+        internal static ReadOnlySpan<byte> PacketizeHeader(
+            ReadOnlySpan<byte> rawData,
+            Span<byte> buffer, bool endStream, int streamIdentifier,
+            int maxFrameSize, int streamDependency, H2StreamPriority? priority)
+        {
             var currentWritten = 0;
             var remains = rawData.Length;
             var maxPayload = maxFrameSize - 9;
             var first = true;
 
             while (remains > 0) {
-                var writableLength = Math.Min(maxPayload, remains);
+                var priorityLength = first && priority.HasValue ? PriorityLength : 0;
+                var writableLength = Math.Min(maxPayload - priorityLength, remains);
 
                 var end = writableLength == remains;
 
@@ -38,12 +56,23 @@ namespace Fluxzy.Clients.H2
                 // the stream stays open.
                 var frameEndStream = endStream && first;
 
-                var frame = H2Frame.BuildHeaderFrameHeader(writableLength, streamIdentifier, first, frameEndStream,
-                    end);
+                var frame = H2Frame.BuildHeaderFrameHeader(
+                    writableLength + priorityLength, streamIdentifier, first, frameEndStream,
+                    end, priorityLength > 0);
 
                 frame.Write(buffer.Slice(currentWritten));
 
                 currentWritten += 9;
+
+                if (priorityLength > 0) {
+                    var value = priority!.Value;
+
+                    buffer.Slice(currentWritten)
+                          .BuWrite_1_31(value.Exclusive, value.StreamDependency)
+                          .BuWrite_8((byte) (value.Weight - 1));
+
+                    currentWritten += priorityLength;
+                }
 
                 var headerFrame = new HeadersFrame(false, 0, false, end, frameEndStream, 0, false, streamDependency);
 

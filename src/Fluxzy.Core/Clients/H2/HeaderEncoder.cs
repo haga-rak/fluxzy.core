@@ -11,6 +11,8 @@ namespace Fluxzy.Clients.H2
     public class HeaderEncoder : IHeaderEncoder
     {
         private readonly H2StreamSetting _streamSetting;
+        private readonly H2PseudoHeaderOrder _pseudoHeaderOrder;
+        private readonly H2StreamPriority? _headersPriority;
 
         public HeaderEncoder(
             HPackEncoder hPackEncoder,
@@ -20,6 +22,21 @@ namespace Fluxzy.Clients.H2
             Encoder = hPackEncoder;
             Decoder = hPackDecoder;
             _streamSetting = streamSetting;
+        }
+
+        /// <summary>
+        ///     An encoder that shapes requests as the fingerprint says: the order of the
+        ///     pseudo-headers and the priority carried by HEADERS.
+        /// </summary>
+        public HeaderEncoder(
+            HPackEncoder hPackEncoder,
+            HPackDecoder hPackDecoder,
+            H2StreamSetting streamSetting,
+            H2Fingerprint fingerprint)
+            : this(hPackEncoder, hPackDecoder, streamSetting)
+        {
+            _pseudoHeaderOrder = fingerprint.PseudoHeaderOrder;
+            _headersPriority = fingerprint.HeadersPriority;
         }
 
         public HPackEncoder Encoder { get; }
@@ -37,19 +54,20 @@ namespace Fluxzy.Clients.H2
                     ? stackalloc byte[encodedMaxLength]
                     : heapBuffer = ArrayPool<byte>.Shared.Rent(encodedMaxLength);
 
-                var encodedHeader = Encoder.Encode(encodingJob.Data, buffer);
+                var encodedHeader = Encoder.Encode(encodingJob.Data, buffer, true, _pseudoHeaderOrder);
 
                 // Each frame adds a 9-byte header. Ensure the destination buffer
                 // is large enough for the HPACK data plus all frame headers.
                 var maxFrameSize = _streamSetting.Remote.MaxFrameSize;
-                var frameCount = (encodedHeader.Length / (maxFrameSize - 9)) + 1;
-                var requiredSize = encodedHeader.Length + (frameCount * 9);
+                var payloadLength = encodedHeader.Length + Packetizer.PriorityLength;
+                var frameCount = (payloadLength / (maxFrameSize - 9)) + 1;
+                var requiredSize = payloadLength + (frameCount * 9);
                 destinationBuffer.Ensure(requiredSize);
 
                 var res = Packetizer.PacketizeHeader(
                     encodedHeader, destinationBuffer.Buffer,
                     endStream, encodingJob.StreamIdentifier,
-                    maxFrameSize, encodingJob.StreamDependency);
+                    maxFrameSize, encodingJob.StreamDependency, _headersPriority);
 
                 return destinationBuffer.Memory.Slice(0, res.Length);
             }

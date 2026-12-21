@@ -20,6 +20,8 @@ namespace Fluxzy.Clients.H2
             ConnectionId = connectionId;
             Authority = authority;
             Setting = setting;
+            Fingerprint = setting.ResolveFingerprint();
+            MaxHeaderListSize = Fingerprint.MaxHeaderListSize ?? setting.Local.MaxHeaderListSize;
             HeaderEncoder = headerEncoder;
             UpStreamChannel = upStreamChannel;
             OverallWindowSizeHolder = overallWindowSizeHolder;
@@ -31,6 +33,18 @@ namespace Fluxzy.Clients.H2
         public Authority Authority { get; }
 
         public H2StreamSetting Setting { get; }
+
+        /// <summary>
+        ///     What the connection announced when it opened. Taken once: later changes of
+        ///     <see cref="Setting" /> do not reach the remote.
+        /// </summary>
+        public H2Fingerprint Fingerprint { get; }
+
+        /// <summary>
+        ///     The largest header list accepted from the remote: the announced value, or the
+        ///     local limit when none is announced.
+        /// </summary>
+        public int MaxHeaderListSize { get; }
 
         public IHeaderEncoder HeaderEncoder { get; }
 

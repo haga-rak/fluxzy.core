@@ -31,6 +31,10 @@ namespace Fluxzy.Rules.Actions
         [YamlIgnore]
         private TlsFingerPrint? _fingerPrint;
 
+        [JsonIgnore]
+        [YamlIgnore]
+        private H2Fingerprint? _h2Fingerprint;
+
         /// <summary>
         /// </summary>
         /// <param name="nameOrConfigFile"></param>
@@ -70,6 +74,14 @@ namespace Fluxzy.Rules.Actions
                               ).ToList(),
                 earlyShardGroups: _configuration.NetworkSettings.EarlySharedGroups
             );
+
+            try {
+                _h2Fingerprint = _configuration.H2Settings.ToH2Fingerprint();
+            }
+            catch (ArgumentException e) {
+                throw new FluxzyException(
+                    $"Impersonate configuration '{NameOrConfigFile}' has invalid HTTP/2 settings: {e.Message}", e);
+            }
         }
 
         public override ValueTask InternalAlter(
@@ -80,9 +92,11 @@ namespace Fluxzy.Rules.Actions
                 context.AdvancedTlsSettings.TlsFingerPrint = _fingerPrint;
                 context.AdvancedTlsSettings.ClientHelloMirror = null;
 
-                var streamSetting = _configuration.H2Settings.ToH2StreamSetting();
-
-                context.AdvancedTlsSettings.H2StreamSetting = streamSetting;
+                // The setting belongs to the connection that may be opened for this exchange.
+                // The fingerprint is the same object for all of them.
+                context.AdvancedTlsSettings.H2StreamSetting = new H2StreamSetting {
+                    Fingerprint = _h2Fingerprint
+                };
 
                 var existingHeaders = exchange?.GetRequestHeaders().Select(s => s.Name)
                                               .ToHashSet(SpanCharactersIgnoreCaseComparer.Default);

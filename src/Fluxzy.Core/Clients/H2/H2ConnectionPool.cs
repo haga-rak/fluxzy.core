@@ -67,6 +67,8 @@ namespace Fluxzy.Clients.H2
         // Window size of the remote 
         private readonly WindowSizeHolder _overallWindowSizeHolder;
 
+        private readonly H2Fingerprint _fingerprint;
+
         private SemaphoreSlim? _writeSemaphore = new(1);
 
         public volatile bool IsDisposed;
@@ -105,7 +107,10 @@ namespace Fluxzy.Clients.H2
             var hPackDecoder =
                 new HPackDecoder(new DecodingContext(authority, ArrayPoolMemoryProvider<char>.Default));
 
-            var headerEncoder = new HeaderEncoder(hPackEncoder, hPackDecoder, setting);
+            // Taken once: the remote is told this, whatever becomes of the setting afterwards.
+            _fingerprint = setting.ResolveFingerprint();
+
+            var headerEncoder = new HeaderEncoder(hPackEncoder, hPackDecoder, setting, _fingerprint);
 
             _streamPool = new StreamPool(
                 new StreamContext(
@@ -136,7 +141,7 @@ namespace Fluxzy.Clients.H2
             _initDone = true;
 
             //_baseStream.Write(Preface);
-            SettingHelper.WriteWelcomeSettings(H2Constants.Preface, _baseStream, Setting);
+            SettingHelper.WriteWelcomeSettings(H2Constants.Preface, _baseStream, _fingerprint);
 
             _innerReadTask = InternalReadLoop(_connectionToken);
             _innerWriteRun = InternalWriteLoop(_connectionToken);
@@ -669,7 +674,15 @@ namespace Fluxzy.Clients.H2
         /// <returns></returns>
         private async Task InternalReadLoop(CancellationToken token)
         {
-            using var reader = new H2FrameStreamReader(_baseStream, Setting.Remote.MaxFrameSize);
+            // The remote is bound by the frame size this side announced, which a fingerprint
+            // can set above the protocol default. Above what fluxzy accepts to buffer for a
+            // frame, a larger one is still refused.
+            var maxFrameSize = Setting.Remote.MaxFrameSize;
+
+            if (_fingerprint.MaxFrameSize > maxFrameSize)
+                maxFrameSize = Math.Max(maxFrameSize, Math.Min(_fingerprint.MaxFrameSize, Setting.MaxFrameSizeAllowed));
+
+            using var reader = new H2FrameStreamReader(_baseStream, maxFrameSize);
 
             Exception? outException = null;
 
