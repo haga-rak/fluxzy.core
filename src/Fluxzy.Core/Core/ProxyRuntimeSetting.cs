@@ -176,9 +176,17 @@ namespace Fluxzy.Core
 
         /// <summary>
         ///     Whether an active rule reads the HTTP/2 fingerprint of the clients. Rules updated
-        ///     at runtime are followed.
+        ///     at runtime are followed. HTTP/2 is then offered to clients without the ServeH2
+        ///     option.
         /// </summary>
-        public bool CollectClientH2Fingerprint => _partitionedRules?.ReadsClientH2Fingerprint ?? false;
+        public bool RulesReadClientH2Fingerprint => _partitionedRules?.ReadsClientH2Fingerprint ?? false;
+
+        /// <summary>
+        ///     Whether the HTTP/2 fingerprint of a client that speaks HTTP/2 is collected: because
+        ///     a rule reads it, or because the setting asks for the fingerprint of every client.
+        /// </summary>
+        public bool CollectClientH2Fingerprint =>
+            RulesReadClientH2Fingerprint || StartupSetting.CollectTlsClientFingerprint;
 
         public ProxyConfiguration?  GetInternalProxyAuthentication()
         {

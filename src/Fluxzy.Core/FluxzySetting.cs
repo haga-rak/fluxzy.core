@@ -374,6 +374,8 @@ namespace Fluxzy
         ///     reads it, so that each exchange is archived with the JA4 of its client
         ///     (<see cref="IExchange.ClientJa4" />). When false, which is the default, the
         ///     fingerprint is only collected while a rule reads it.
+        ///     The same goes for the HTTP/2 fingerprint (<see cref="IExchange.ClientH2Fingerprint" />)
+        ///     of a client that speaks HTTP/2 to fluxzy, which this setting does not make it do.
         /// </summary>
         [JsonInclude]
         public bool CollectTlsClientFingerprint { get; internal set; }

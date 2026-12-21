@@ -11,9 +11,9 @@ using Xunit;
 namespace Fluxzy.Tests.UnitTests.Archiving
 {
     /// <summary>
-    ///     The JA4 of the client is the last field of an archived exchange. An archive written
-    ///     before the field existed has to stay readable, and so has a newer one by a reader
-    ///     that does not know the field.
+    ///     The JA4 of the client is a field added at the end of an archived exchange. An archive
+    ///     written before the field existed has to stay readable, and so has a newer one by a
+    ///     reader that does not know the field.
     /// </summary>
     public class ExchangeInfoClientJa4Tests
     {
@@ -69,11 +69,11 @@ namespace Fluxzy.Tests.UnitTests.Archiving
         }
 
         [Fact]
-        public void The_Ja4_Is_The_Last_Field_Of_The_Exchange()
+        public void The_Ja4_Has_Its_Own_Position_After_The_Older_Fields()
         {
             var fields = ToArray(WithClientJa4(ArchivedBeforeTheField(), Chrome));
 
-            Assert.Equal(ClientJa4Key + 1, fields.Length);
+            Assert.True(fields.Length > ClientJa4Key);
             Assert.Equal(Chrome, fields[ClientJa4Key]);
         }
 

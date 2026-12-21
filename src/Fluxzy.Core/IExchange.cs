@@ -34,6 +34,15 @@ namespace Fluxzy
         /// </summary>
         string? ClientJa4 => null;
 
+        /// <summary>
+        ///     The HTTP/2 fingerprint of the client, in the form introduced by Akamai:
+        ///     <c>SETTINGS|WINDOW_UPDATE|PRIORITY|pseudo-header order</c>, as in
+        ///     <c>1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p</c>. Null when the client
+        ///     did not send this exchange over HTTP/2 or when nothing asked for the fingerprint
+        ///     to be collected. An implementation that predates this member has none.
+        /// </summary>
+        string? ClientH2Fingerprint => null;
+
         string? Comment { get; }
 
         HashSet<Tag>? Tags { get; }

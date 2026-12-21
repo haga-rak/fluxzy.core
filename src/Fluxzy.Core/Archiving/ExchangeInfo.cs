@@ -58,6 +58,7 @@ namespace Fluxzy
             RequestTrailers = exchange.Request.Trailers?.Select(h => (HeaderFieldInfo) h).ToList();
             ResponseTrailers = exchange.Response?.Trailers?.Select(h => (HeaderFieldInfo) h).ToList();
             ClientJa4 = exchange.ClientJa4;
+            ClientH2Fingerprint = exchange.ClientH2Fingerprint;
         }
 
         /// <summary>
@@ -89,7 +90,7 @@ namespace Fluxzy
             string egressIp, bool pending, string? comment, HashSet<Tag>? tags,
             bool isWebSocket, List<WsMessage> webSocketMessages,
             Agent? agent, List<ClientError> clientErrors, string knownAuthority, int knownPort, bool secure,
-            ProcessInfo? processInfo = null, string? clientJa4 = null)
+            ProcessInfo? processInfo = null, string? clientJa4 = null, string? clientH2Fingerprint = null)
         {
             Id = id;
             ConnectionId = connectionId;
@@ -110,6 +111,7 @@ namespace Fluxzy
             Secure = secure;
             ProcessInfo = processInfo;
             ClientJa4 = clientJa4;
+            ClientH2Fingerprint = clientH2Fingerprint;
         }
 
         /// <summary>
@@ -317,6 +319,10 @@ namespace Fluxzy
         /// <inheritdoc />
         [Key(20)]
         public string? ClientJa4 { get; private set; }
+
+        /// <inheritdoc />
+        [Key(21)]
+        public string? ClientH2Fingerprint { get; private set; }
 
         /// <summary>
         /// The string representation of this exchange

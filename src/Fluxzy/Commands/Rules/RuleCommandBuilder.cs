@@ -362,9 +362,11 @@ namespace Fluxzy.Cli.Commands.Rules
 
                     var exchanges = reader.ReadAllExchanges().OrderBy(e => e.Id).ToList();
                     var hasJa4 = exchanges.Any(e => e.ClientJa4 != null);
+                    var hasH2Fingerprint = exchanges.Any(e => e.ClientH2Fingerprint != null);
 
                     var results = rules
-                                  .Select((rule, index) => Evaluate(index, rule, exchanges, reader, setting, hasJa4))
+                                  .Select((rule, index) => Evaluate(
+                                      index, rule, exchanges, reader, setting, hasJa4, hasH2Fingerprint))
                                   .ToList();
 
                     if (json) {
@@ -408,9 +410,39 @@ namespace Fluxzy.Cli.Commands.Rules
                    || (filter is FilterCollection collection && collection.Children.Any(ReadsClientFingerprint));
         }
 
+        /// <summary>
+        /// True when the filter, or a filter it combines, reads the HTTP/2 fingerprint of the client
+        /// </summary>
+        private static bool ReadsClientH2Fingerprint(Filter filter)
+        {
+            return filter is IClientH2FingerprintConsumer
+                   || (filter is FilterCollection collection && collection.Children.Any(ReadsClientH2Fingerprint));
+        }
+
+        private static string? GetFingerprintNote(
+            Filter filter, int exchangeCount, bool captureHasJa4, bool captureHasH2Fingerprint)
+        {
+            if (exchangeCount == 0)
+                return null;
+
+            if (!captureHasJa4 && ReadsClientFingerprint(filter)) {
+                return "this filter reads the TLS fingerprint of the client, and no exchange of this capture " +
+                       "holds a JA4. Capture with --collect-fingerprint, or with a rule that reads the " +
+                       "fingerprint, to have it";
+            }
+
+            if (!captureHasH2Fingerprint && ReadsClientH2Fingerprint(filter)) {
+                return "this filter reads the HTTP/2 fingerprint of the client, and no exchange of this capture " +
+                       "holds one. Capture with a rule that reads the fingerprint, or with --collect-fingerprint " +
+                       "and --serve-h2, to have it";
+            }
+
+            return null;
+        }
+
         private static RuleTestResult Evaluate(
             int index, Rule rule, List<ExchangeInfo> exchanges, IArchiveReader reader, FluxzySetting setting,
-            bool captureHasJa4)
+            bool captureHasJa4, bool captureHasH2Fingerprint)
         {
             var ids = new List<int>();
             string? error = null;
@@ -448,11 +480,7 @@ namespace Fluxzy.Cli.Commands.Rules
                 MatchCount = ids.Count,
                 ExchangeIds = ids,
                 Error = error,
-                Note = !captureHasJa4 && exchanges.Count != 0 && ReadsClientFingerprint(rule.Filter)
-                    ? "this filter reads the TLS fingerprint of the client, and no exchange of this capture " +
-                      "holds a JA4. Capture with --collect-fingerprint, or with a rule that reads the " +
-                      "fingerprint, to have it"
-                    : null
+                Note = GetFingerprintNote(rule.Filter, exchanges.Count, captureHasJa4, captureHasH2Fingerprint)
             };
         }
 

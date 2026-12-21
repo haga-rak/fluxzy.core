@@ -8,8 +8,9 @@ namespace Fluxzy.Core
 {
     /// <summary>
     ///     Implemented by a filter or an action that reads
-    ///     <see cref="ExchangeContext.ClientH2Fingerprint" />. The HTTP/2 fingerprint of a client is
-    ///     only collected while at least one active rule holds such a filter or action.
+    ///     <see cref="ExchangeContext.ClientH2Fingerprint" />. While at least one active rule
+    ///     holds such a filter or action, HTTP/2 is offered to clients and their fingerprint is
+    ///     collected.
     /// </summary>
     internal interface IClientH2FingerprintConsumer
     {
@@ -22,18 +23,30 @@ namespace Fluxzy.Core
     internal sealed class ClientH2FingerprintCollector
     {
         private readonly Func<bool> _enabled;
+        private readonly Func<bool> _offersH2;
 
         /// <param name="enabled">
-        ///     Asked when a connection starts, so that rules updated at runtime are followed.
+        ///     Whether the fingerprint of a client that speaks HTTP/2 is collected. Asked when a
+        ///     connection starts, so that rules updated at runtime are followed.
         /// </param>
-        public ClientH2FingerprintCollector(Func<bool> enabled)
+        /// <param name="offersH2">
+        ///     Whether HTTP/2 is to be offered to clients so that there is a fingerprint to
+        ///     collect: when a rule reads it. When omitted, the same as <paramref name="enabled" />.
+        /// </param>
+        public ClientH2FingerprintCollector(Func<bool> enabled, Func<bool>? offersH2 = null)
         {
             _enabled = enabled;
+            _offersH2 = offersH2 ?? enabled;
         }
 
         public static ClientH2FingerprintCollector Disabled { get; } = new(() => false);
 
         public bool Enabled => _enabled();
+
+        /// <summary>
+        ///     True while HTTP/2 has to be offered to clients, even without the ServeH2 option.
+        /// </summary>
+        public bool OffersH2 => _offersH2();
 
         /// <summary>
         ///     To call when a client connection turns out to speak HTTP/2, before its pipe is
