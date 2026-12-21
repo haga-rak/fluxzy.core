@@ -38,7 +38,7 @@ This is the one step that needs root, once per machine. Without it, every test g
 an HTTPS target fails with `PartialChain`.
 
 ```bash
-dotnet run --project src/Fluxzy -- cert export /tmp/fluxzy-ca.pem
+dotnet run --project src/Fluxzy -f net10.0 -- cert export /tmp/fluxzy-ca.pem
 
 # Fedora / RHEL
 sudo cp /tmp/fluxzy-ca.pem /etc/pki/ca-trust/source/anchors/fluxzy-ca.crt && sudo update-ca-trust

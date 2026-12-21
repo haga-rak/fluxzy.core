@@ -7,7 +7,7 @@ WORKDIR /src
 COPY ["", ""]
 
 FROM builder AS publish
-RUN dotnet publish "src/Fluxzy/fluxzy.csproj" -c Release --self-contained true --runtime linux-x64 /p:DebugType=None /p:DebugSymbols=false -o /app/output-bin
+RUN dotnet publish "src/Fluxzy/fluxzy.csproj" -c Release -f net10.0 --self-contained true --runtime linux-x64 /p:DebugType=None /p:DebugSymbols=false -o /app/output-bin
 
 # Creating APP image from the published output
 

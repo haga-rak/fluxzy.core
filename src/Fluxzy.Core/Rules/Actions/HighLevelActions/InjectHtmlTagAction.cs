@@ -16,13 +16,13 @@ namespace Fluxzy.Rules.Actions.HighLevelActions
     ///     This action stream a response body and inject a text after the first specified html tag.
     ///     This action can be used to inject a html code snippet after opening `<head>` tag in a html page.
     ///     This action supports chunked transfer stream and decodes gzip, deflate and brotli out of the box.
-    ///     Other content encodings (e.g. compress/LZW, zstd) are supported only when a matching decoder is
+    ///     Other content encodings (e.g. compress/LZW, or zstd before .NET 11) are supported only when a matching decoder is
     ///     registered through <see cref="ContentDecoderRegistry" />.
     /// </summary>
     [ActionMetadata(
         "This action stream a response body and inject a text after the first specified html tag." +
         "This action can be used to inject a html code snippet after opening `<head>` tag in any traversing html page." +
-        "This action supports chunked transfer stream and decodes gzip, deflate and brotli out of the box; " +
+        "This action supports chunked transfer stream and decodes gzip, deflate and brotli (and zstd on .NET 11+) out of the box; " +
         "other content encodings require a decoder registered via ContentDecoderRegistry.",
         NonDesktopAction = true)]
     public class InjectHtmlTagAction : Action

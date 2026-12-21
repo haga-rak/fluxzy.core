@@ -8,7 +8,7 @@ namespace Fluxzy
     /// <summary>
     ///     Decodes an HTTP content-encoding that the .NET runtime cannot handle natively.
     ///     gzip, deflate and brotli are decoded by Fluxzy out of the box; any other encoding
-    ///     (e.g. <c>compress</c>/LZW or <c>zstd</c>) requires a decoder to be registered through
+    ///     (e.g. <c>compress</c>/LZW or <c>zstd</c> before .NET 11) requires a decoder to be registered through
     ///     <see cref="ContentDecoderRegistry" />.
     /// </summary>
     /// <example>

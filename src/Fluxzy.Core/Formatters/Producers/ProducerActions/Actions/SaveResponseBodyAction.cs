@@ -44,7 +44,7 @@ namespace Fluxzy.Formatters.Producers.ProducerActions.Actions
                 return true;
             }
 
-            // gzip/deflate/brotli are decoded natively; other encodings (e.g. compress/LZW, zstd) require a
+            // gzip/deflate/brotli are decoded natively; other encodings (e.g. compress/LZW, zstd before .NET 11) require a
             // decoder registered via ContentDecoderRegistry, otherwise a FluxzyException is thrown.
             var resultStream = CompressionHelper.GetDecodedStream(encodingToken, rawFileStream);
 

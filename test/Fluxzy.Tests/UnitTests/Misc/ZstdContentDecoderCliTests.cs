@@ -2,6 +2,9 @@
 
 using System;
 using System.IO;
+#if NET11_0_OR_GREATER
+using System.IO.Compression;
+#endif
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,13 +13,15 @@ using Fluxzy.Cli.Commands;
 using Fluxzy.Extensions;
 using Fluxzy.Misc.Streams;
 using Xunit;
+#if !NET11_0_OR_GREATER
 using ZstdSharp;
+#endif
 
 namespace Fluxzy.Tests.UnitTests.Misc
 {
     /// <summary>
-    ///     The CLI plugs a zstd decoder into <see cref="ContentDecoderRegistry" /> at startup (Fluxzy.Core
-    ///     ships none by design). These tests check the registration happens and that the body-decode path
+    ///     Before .NET 11, the CLI plugs a zstd decoder into <see cref="ContentDecoderRegistry" /> at startup;
+    ///     from .NET 11, Fluxzy.Core decodes zstd natively. These tests check the registration happens and that the body-decode path
     ///     used by injection/substitution now handles a <c>Content-Encoding: zstd</c> body — closing the gap
     ///     described in <see cref="InjectHtmlTagZstdDiagnosisTests" />.
     /// </summary>
@@ -25,6 +30,19 @@ namespace Fluxzy.Tests.UnitTests.Misc
         private const string Html =
             "<html lang=\"fr\">\n<head><script>var x = 1;</script></head>\n<body>hello</body></html>";
 
+#if NET11_0_OR_GREATER
+        [Fact]
+        public void Zstd_is_decoded_without_a_registered_decoder()
+        {
+            Assert.False(ContentDecoderRegistry.Contains("zstd"));
+
+            using var decoded = CompressionHelper.GetDecodedStream("zstd",
+                new MemoryStream(Zstd(Encoding.UTF8.GetBytes(Html))));
+            using var reader = new StreamReader(decoded);
+
+            Assert.Equal(Html, reader.ReadToEnd());
+        }
+#else
         [Fact]
         public async Task Run_registers_zstd_decoder()
         {
@@ -32,9 +50,10 @@ namespace Fluxzy.Tests.UnitTests.Misc
 
             Assert.True(ContentDecoderRegistry.Contains("zstd"));
         }
+#endif
 
         [Fact]
-        public async Task Registered_decoder_round_trips()
+        public async Task Zstd_body_round_trips()
         {
             await FluxzyStartup.Run(new[] { "--version" }, OutputConsole.CreateEmpty(), CancellationToken.None);
 
@@ -81,7 +100,11 @@ namespace Fluxzy.Tests.UnitTests.Misc
         {
             using var memory = new MemoryStream();
 
+#if NET11_0_OR_GREATER
+            using (var zstd = new ZstandardStream(memory, CompressionMode.Compress, true)) {
+#else
             using (var zstd = new CompressionStream(memory, leaveOpen: true)) {
+#endif
                 zstd.Write(data, 0, data.Length);
             }
 

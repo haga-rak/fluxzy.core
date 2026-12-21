@@ -275,7 +275,7 @@ namespace Fluxzy.Build
                         var outDirectory = $".artefacts/{runtimeIdentifier}";
 
                         await RunAsync("dotnet",
-                            $"publish --sc true -c Release -r {runtimeIdentifier} \"/p:DebugType=None\" \"/p:DebugSymbols=false\" -o {outDirectory} \"./src/Fluxzy");
+                            $"publish --sc true -c Release -f net10.0 -r {runtimeIdentifier} \"/p:DebugType=None\" \"/p:DebugSymbols=false\" -o {outDirectory} \"./src/Fluxzy");
                     }
                 });
 
