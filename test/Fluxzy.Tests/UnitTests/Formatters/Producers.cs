@@ -177,7 +177,13 @@ namespace Fluxzy.Tests.UnitTests.Formatters
             var result = producer.Build(firstExchange, producerContext);
             
             Assert.NotNull(result);
-            Assert.Equal($"GET /ip HTTP/1.1\r\nHost: {TestConstants.TestDomainHost}\r\nAccept-Encoding: gzip, deflate, br\r\n\r\n", result.RawHeader);
+#if NET11_0_OR_GREATER
+            const string acceptEncoding = "gzip, deflate, br, zstd";
+#else
+            const string acceptEncoding = "gzip, deflate, br";
+#endif
+
+            Assert.Equal($"GET /ip HTTP/1.1\r\nHost: {TestConstants.TestDomainHost}\r\nAccept-Encoding: {acceptEncoding}\r\n\r\n", result.RawHeader);
         }
 
         [Theory]
