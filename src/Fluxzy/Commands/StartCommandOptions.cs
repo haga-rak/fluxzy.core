@@ -635,10 +635,11 @@ namespace Fluxzy.Cli.Commands
         {
             var option = new Option<bool>(
                 "--mirror-fingerprint",
-                "Present the TLS fingerprint of each client to the remote: the connection to the remote is " +
-                "opened with the ClientHello the client sent to fluxzy, so the remote sees the JA3 and JA4 of " +
-                "the client. Same as `MirrorClientFingerprintAction` on every exchange, placed before the " +
-                "rules of the rule file");
+                "Present the TLS and HTTP/2 fingerprints of each client to the remote: the connection to the " +
+                "remote is opened with the ClientHello the client sent to fluxzy, so the remote sees the JA3 " +
+                "and JA4 of the client, and its HTTP/2 connection opens as the one of the client did. HTTP/2 is " +
+                "then offered to clients without --serve-h2. Same as `MirrorClientFingerprintAction` on every " +
+                "exchange, placed before the rules of the rule file");
 
             option.SetDefaultValue(false);
             option.Arity = ArgumentArity.Zero;
@@ -666,7 +667,9 @@ namespace Fluxzy.Cli.Commands
                 "What a mirrored fingerprint does with what the client offers and fluxzy cannot negotiate. " +
                 "best-effort leaves it out: a handshake never fails because of the mirror, but the JA4 seen " +
                 "by the remote may differ. exact offers it as the client did: the exchange is answered " +
-                "with a 528 when the handshake fails because of it";
+                "with a 528 when the handshake fails because of it. The same for HTTP/2, where fluxzy " +
+                "cannot honour server push and frames above 128 KB: best-effort announces push as disabled " +
+                "and a lower frame size, exact announces what the client did";
 
             option.ArgumentHelpName = "best-effort|exact";
             option.AddCompletions("best-effort", "exact");

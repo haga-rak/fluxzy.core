@@ -91,6 +91,7 @@ namespace Fluxzy.Rules.Actions
             if (_configuration != null) {
                 context.AdvancedTlsSettings.TlsFingerPrint = _fingerPrint;
                 context.AdvancedTlsSettings.ClientHelloMirror = null;
+                context.AdvancedTlsSettings.ClientH2Mirror = null;
 
                 // The setting belongs to the connection that may be opened for this exchange.
                 // The fingerprint is the same object for all of them.

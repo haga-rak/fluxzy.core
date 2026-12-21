@@ -23,6 +23,11 @@ namespace Fluxzy.Clients.Ssl
         /// </summary>
         internal ClientHelloMirror? ClientHelloMirror { get; set; }
 
+        /// <summary>
+        ///     Set with <see cref="H2StreamSetting" /> when the upstream connection announces the
+        ///     HTTP/2 fingerprint of the client: says what was changed of it, if anything.
+        /// </summary>
+        internal H2FingerprintMirror? ClientH2Mirror { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether the server certificate should be included in SSL connection

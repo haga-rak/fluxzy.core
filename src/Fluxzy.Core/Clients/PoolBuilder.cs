@@ -54,6 +54,10 @@ namespace Fluxzy.Clients
         private readonly ITimingProvider _timingProvider;
         private readonly ILogger<PoolBuilder> _logger;
 
+        private const int MaxReportedH2Mirrors = 256;
+
+        private readonly ConcurrentDictionary<(string Fingerprint, bool Exact), byte> _reportedH2Mirrors = new();
+
         private readonly ConcurrentDictionary<string, DefaultDnsResolver> _dnsSolversCache = new();
 
         // Self-cleaning mode: the per-key LockInfo/SemaphoreSlim is removed as soon
@@ -284,6 +288,8 @@ namespace Fluxzy.Clients
                     exchange.Authority, exchange.Connection!, EvictOnFault(poolKey),
                     proxyRuntimeSetting.GetLogger<H2ConnectionPool>(), _archiveWriter);
 
+                ReportH2FingerprintMirror(exchange);
+
                 exchange.HttpVersion = exchange.Connection!.HttpVersion = "HTTP/2";
 
                 if (_archiveWriter != null!)
@@ -478,6 +484,38 @@ namespace Fluxzy.Clients
 
             _logger.LogInformation(
                 "Mirroring a client fingerprint. {Gap} {Risk}", mirror.DescribeGap(), mirror.DescribeRisk());
+        }
+
+        /// <summary>
+        ///     For an exchange that announces the HTTP/2 fingerprint of its client to the remote:
+        ///     says, once per fingerprint, what the mirror changes of it or announces without
+        ///     being able to honour it.
+        /// </summary>
+        private void ReportH2FingerprintMirror(Exchange exchange)
+        {
+            var mirror = exchange.Context.AdvancedTlsSettings.ClientH2Mirror;
+
+            if (mirror == null || (mirror.IsExact && mirror.Risks.Count == 0))
+                return;
+
+            if (!exchange.Authority.Secure || exchange.Context.BlindMode)
+                return;
+
+            // Bounded: a client that varies its fingerprint must not grow this without end.
+            if (_reportedH2Mirrors.Count >= MaxReportedH2Mirrors
+                || !_reportedH2Mirrors.TryAdd((mirror.Client.AkamaiText, mirror.IsExact), 0))
+                return;
+
+            if (!mirror.IsExact) {
+                _logger.LogWarning(
+                    "Mirroring an HTTP/2 client fingerprint as closely as possible. {Gap} " +
+                    "The remote sees another HTTP/2 fingerprint than the one of the client.",
+                    mirror.DescribeGap());
+
+                return;
+            }
+
+            _logger.LogInformation("Mirroring an HTTP/2 client fingerprint. {Risk}", mirror.DescribeRisk());
         }
 
         private Action<IHttpConnectionPool> EvictOnFault(ConnectionPoolKey poolKey)
