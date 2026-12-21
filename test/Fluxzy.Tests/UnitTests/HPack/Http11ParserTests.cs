@@ -257,5 +257,64 @@ namespace Fluxzy.Tests.UnitTests.HPack
             Assert.Equal(name, field.Name.ToString());
             Assert.Equal(value, field.Value.ToString());
         }
+
+        /// <summary>
+        ///     The cookie fields of an HTTP/2 request become one Cookie line, written where the
+        ///     first of them was: the other headers keep their place around it.
+        /// </summary>
+        [Fact]
+        public void Write_Keeps_The_Cookie_Where_The_First_Cookie_Field_Was()
+        {
+            var fields = new List<HeaderField> {
+                new(":method", "GET"),
+                new(":authority", "example.com"),
+                new(":scheme", "https"),
+                new(":path", "/"),
+                new("user-agent", "test"),
+                new("cookie", "a=1"),
+                new("cookie", "b=2"),
+                new("accept", "*/*"),
+                new("cookie", "c=3"),
+                new("priority", "u=0, i")
+            };
+
+            Span<char> buffer = stackalloc char[MaxHeaderLength];
+
+            var result = Http11Parser.Write(fields, buffer).ToString();
+
+            Assert.Equal(
+                "GET / HTTP/1.1\r\n" +
+                "Host: example.com\r\n" +
+                "user-agent: test\r\n" +
+                "cookie: a=1; b=2; c=3\r\n" +
+                "accept: */*\r\n" +
+                "priority: u=0, i\r\n\r\n",
+                result, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        ///     Read back, the cookies are again one field each, at the place of the Cookie line.
+        /// </summary>
+        [Fact]
+        public void Write_Then_Read_Keeps_The_Order_Of_The_Headers_Around_The_Cookies()
+        {
+            var names = new[] {
+                ":method", ":scheme", ":path", ":authority", "user-agent", "cookie", "cookie", "accept", "priority"
+            };
+
+            var fields = names.Select(n => new HeaderField(n, n switch {
+                ":method" => "GET",
+                ":scheme" => "https",
+                ":path" => "/",
+                ":authority" => "example.com",
+                "cookie" => "k=v",
+                _ => "x"
+            })).ToList();
+
+            var buffer = new char[MaxHeaderLength];
+            var text = Http11Parser.Write(fields, buffer).ToString();
+
+            Assert.Equal(names, Http11Parser.Read(text.AsMemory()).Select(f => f.Name.ToString()));
+        }
     }
 }

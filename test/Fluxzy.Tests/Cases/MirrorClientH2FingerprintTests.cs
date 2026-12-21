@@ -162,6 +162,38 @@ namespace Fluxzy.Tests.Cases
                 Assert.Single(recorder.Connections).FirstRequestHeaderNames);
         }
 
+        /// <summary>
+        ///     A browser sends one cookie field per cookie, before its last headers. The remote
+        ///     gets them at the same place.
+        /// </summary>
+        [Fact]
+        public async Task The_Cookies_Of_The_Client_Stay_Where_It_Put_Them()
+        {
+            await using var recorder = H2FirstFlightRecorder.Start();
+            await using var proxy = StartProxy(out var endPoint, null, MirrorEveryClient());
+
+            await using var client = await H2ShapedClient.Connect(
+                endPoint, "localhost", recorder.Port, ChromiumFingerprint);
+
+            await client.Get("/", new KeyValuePair<string, string>[] {
+                new("sec-ch-ua", "\"Chromium\";v=\"158\""),
+                new("user-agent", "Mozilla/5.0 Chrome/158.0.0.0"),
+                new("accept", "text/html"),
+                new("accept-encoding", "gzip, deflate, br, zstd"),
+                new("accept-language", "en-US,en;q=0.9"),
+                new("cookie", "session=1"),
+                new("cookie", "theme=dark"),
+                new("priority", "u=0, i")
+            });
+
+            Assert.Equal(
+                new[] {
+                    ":method", ":authority", ":scheme", ":path", "sec-ch-ua", "user-agent", "accept",
+                    "accept-encoding", "accept-language", "cookie", "cookie", "priority"
+                },
+                Assert.Single(recorder.Connections).FirstRequestHeaderNames);
+        }
+
         [Fact]
         public async Task The_Requests_Of_The_Client_Go_On_From_Its_First_Stream()
         {
