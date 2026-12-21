@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Fluxzy.Clients.H2;
+using Fluxzy.Clients.Ssl;
 using Fluxzy.Rules;
 using Fluxzy.Rules.Actions;
 using Fluxzy.Rules.Filters;
@@ -213,6 +214,9 @@ namespace Fluxzy.Tests.Cases
         /// <summary>
         ///     The fingerprint is part of what identifies a connection to the remote: two
         ///     clients that send the same share one, two that differ do not.
+        ///     The TLS fingerprint is part of it as well, so both clients send the ClientHello
+        ///     of fluxzy: the engine of the operating system does not send the same one when it
+        ///     resumes a session.
         /// </summary>
         [Fact]
         public async Task Clients_With_The_Same_Fingerprint_Share_A_Connection_To_The_Remote()
@@ -221,12 +225,12 @@ namespace Fluxzy.Tests.Cases
             await using var proxy = StartProxy(out var endPoint, null, MirrorEveryClient());
 
             await using (var first = await H2ShapedClient.Connect(
-                             endPoint, "localhost", recorder.Port, ChromiumFingerprint)) {
+                             endPoint, "localhost", recorder.Port, ChromiumFingerprint, new AdvancedTlsSettings())) {
                 await first.Get("/");
             }
 
             await using (var second = await H2ShapedClient.Connect(
-                             endPoint, "localhost", recorder.Port, ChromiumFingerprint)) {
+                             endPoint, "localhost", recorder.Port, ChromiumFingerprint, new AdvancedTlsSettings())) {
                 await second.Get("/");
             }
 
