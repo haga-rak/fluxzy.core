@@ -128,9 +128,15 @@ namespace Fluxzy
             _downStreamConnectionProvider =
                 new DownStreamConnectionProvider(StartupSetting.BoundPoints);
 
+            // Reads the HTTP/2 fingerprint of the clients only while a rule needs it. The
+            // runtime setting is created further down: it is read when a connection starts.
+            var clientH2FingerprintCollector =
+                new ClientH2FingerprintCollector(() => _runTimeSetting?.CollectClientH2Fingerprint ?? false);
+
             var secureConnectionManager = new SecureConnectionUpdater(
                 certificateProvider, startupSetting.ServeH2,
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<SecureConnectionUpdater>());
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<SecureConnectionUpdater>(),
+                clientH2FingerprintCollector);
 
             if (StartupSetting.ArchivingPolicy.Type == ArchivingPolicyType.Directory
                 && StartupSetting.ArchivingPolicy.Directory != null) {
@@ -175,9 +181,6 @@ namespace Fluxzy
             // Reads the ClientHello of the clients only while a rule needs it.
             var runTimeSetting = _runTimeSetting;
             var clientHelloCollector = new ClientHelloCollector(() => runTimeSetting.ClientHelloCapture);
-
-            var clientH2FingerprintCollector =
-                new ClientH2FingerprintCollector(() => runTimeSetting.CollectClientH2Fingerprint);
 
             _proxyOrchestrator = new ProxyOrchestrator(
                 _runTimeSetting,

@@ -26,13 +26,24 @@ namespace Fluxzy.Core
 
         private readonly ICertificateProvider _certificateProvider;
         private readonly bool _serveH2;
+        private readonly ClientH2FingerprintCollector _clientH2FingerprintCollector;
         private readonly ILogger _logger;
 
+        /// <param name="certificateProvider"></param>
+        /// <param name="serveH2">Whether HTTP/2 is offered to every client</param>
+        /// <param name="logger"></param>
+        /// <param name="clientH2FingerprintCollector">
+        ///     While it is enabled, HTTP/2 is offered to clients even without
+        ///     <paramref name="serveH2" />: a fingerprint can only be read from a client that
+        ///     speaks HTTP/2.
+        /// </param>
         public SecureConnectionUpdater(
-            ICertificateProvider certificateProvider, bool serveH2, ILogger? logger = null)
+            ICertificateProvider certificateProvider, bool serveH2, ILogger? logger = null,
+            ClientH2FingerprintCollector? clientH2FingerprintCollector = null)
         {
             _certificateProvider = certificateProvider;
             _serveH2 = serveH2;
+            _clientH2FingerprintCollector = clientH2FingerprintCollector ?? ClientH2FingerprintCollector.Disabled;
             _logger = logger ?? NullLogger.Instance;
         }
 
@@ -96,7 +107,8 @@ namespace Fluxzy.Core
 
             try {
 
-                var effectiveServeH2 = _serveH2 && !context.ForceServeHttp11;
+                var effectiveServeH2 = (_serveH2 || _clientH2FingerprintCollector.Enabled)
+                                       && !context.ForceServeHttp11;
 
                 var sslProtocols = SslProtocols.None;
 
