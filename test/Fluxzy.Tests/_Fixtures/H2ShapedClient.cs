@@ -90,9 +90,18 @@ namespace Fluxzy.Tests._Fixtures
         ///     Opens a tunnel to <paramref name="host" /> through a proxy and sends the first
         ///     frames. With <paramref name="tlsSettings" />, the ClientHello is chosen as well.
         /// </summary>
+        /// <param name="proxy"></param>
+        /// <param name="host"></param>
+        /// <param name="port"></param>
+        /// <param name="fingerprint"></param>
+        /// <param name="tlsSettings"></param>
+        /// <param name="extraSettings">
+        ///     Sent after the settings of the fingerprint, in the same frame: a way to send more
+        ///     settings than a fingerprint holds.
+        /// </param>
         public static async Task<H2ShapedClient> Connect(
             IPEndPoint proxy, string host, int port, H2Fingerprint fingerprint,
-            AdvancedTlsSettings? tlsSettings = null)
+            AdvancedTlsSettings? tlsSettings = null, IEnumerable<H2SettingValue>? extraSettings = null)
         {
             var tcpClient = new TcpClient();
 
@@ -111,7 +120,7 @@ namespace Fluxzy.Tests._Fixtures
                 if (!connectResponse.StartsWith("HTTP/1.1 200", StringComparison.Ordinal))
                     throw new InvalidOperationException($"The proxy refused the tunnel: {connectResponse}");
 
-                return await Start(tcpClient, host, port, fingerprint, tlsSettings, timeout.Token);
+                return await Start(tcpClient, host, port, fingerprint, tlsSettings, extraSettings, timeout.Token);
             }
             catch {
                 tcpClient.Dispose();
@@ -133,7 +142,7 @@ namespace Fluxzy.Tests._Fixtures
 
                 await tcpClient.ConnectAsync(server.Address, server.Port, timeout.Token);
 
-                return await Start(tcpClient, host, server.Port, fingerprint, tlsSettings, timeout.Token);
+                return await Start(tcpClient, host, server.Port, fingerprint, tlsSettings, null, timeout.Token);
             }
             catch {
                 tcpClient.Dispose();
@@ -180,17 +189,19 @@ namespace Fluxzy.Tests._Fixtures
         ///     The bytes sent before the first request: the preface, one SETTINGS frame, the
         ///     WINDOW_UPDATE of the connection when there is one, then the PRIORITY frames.
         /// </summary>
-        internal static byte[] BuildFirstFlight(H2Fingerprint fingerprint)
+        internal static byte[] BuildFirstFlight(
+            H2Fingerprint fingerprint, IEnumerable<H2SettingValue>? extraSettings = null)
         {
             using var result = new MemoryStream();
 
             result.Write(Preface);
 
-            var settings = new byte[fingerprint.Settings.Count * 6];
+            var values = fingerprint.Settings.Concat(extraSettings ?? Enumerable.Empty<H2SettingValue>()).ToList();
+            var settings = new byte[values.Count * 6];
 
-            for (var i = 0; i < fingerprint.Settings.Count; i++) {
-                BinaryPrimitives.WriteUInt16BigEndian(settings.AsSpan(i * 6), fingerprint.Settings[i].Identifier);
-                BinaryPrimitives.WriteUInt32BigEndian(settings.AsSpan(i * 6 + 2), fingerprint.Settings[i].Value);
+            for (var i = 0; i < values.Count; i++) {
+                BinaryPrimitives.WriteUInt16BigEndian(settings.AsSpan(i * 6), values[i].Identifier);
+                BinaryPrimitives.WriteUInt32BigEndian(settings.AsSpan(i * 6 + 2), values[i].Value);
             }
 
             WriteFrame(result, H2FrameType.Settings, 0, 0, settings);
@@ -212,7 +223,7 @@ namespace Fluxzy.Tests._Fixtures
 
         private static async Task<H2ShapedClient> Start(
             TcpClient tcpClient, string host, int port, H2Fingerprint fingerprint,
-            AdvancedTlsSettings? tlsSettings, CancellationToken token)
+            AdvancedTlsSettings? tlsSettings, IEnumerable<H2SettingValue>? extraSettings, CancellationToken token)
         {
             Stream stream;
             IDisposable? tlsConnection = null;
@@ -251,7 +262,7 @@ namespace Fluxzy.Tests._Fixtures
 
             var client = new H2ShapedClient(tcpClient, tlsConnection, stream, host, port, fingerprint);
 
-            await stream.WriteAsync(BuildFirstFlight(fingerprint), token);
+            await stream.WriteAsync(BuildFirstFlight(fingerprint, extraSettings), token);
             await stream.FlushAsync(token);
 
             return client;

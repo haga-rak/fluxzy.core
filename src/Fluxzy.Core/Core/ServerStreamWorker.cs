@@ -213,16 +213,28 @@ namespace Fluxzy.Core
             _receivedHeaderLength = 0;
         }
 
+        /// <param name="idProvider"></param>
+        /// <param name="contextBuilder"></param>
+        /// <param name="authority"></param>
+        /// <param name="secure"></param>
+        /// <param name="fingerprintRecorder">
+        ///     When set, this request is the one that completes the fingerprint of the client:
+        ///     it is completed before the context of the exchange is created, so that the rules
+        ///     of this very exchange read it.
+        /// </param>
         public async ValueTask<Exchange> CreateExchange(
             IIdProvider idProvider,
             IExchangeContextBuilder contextBuilder,
-            Authority authority, bool secure)
+            Authority authority, bool secure,
+            ClientH2FingerprintRecorder? fingerprintRecorder = null)
 
         {
             _exchangeCreated = true;
 
             var plainRequest =
                 H2Helper.DecodeAndAllocate(_headerEncoder, _headerBuffer.AsSpan(0, _receivedHeaderLength));
+
+            fingerprintRecorder?.Complete(_headerEncoder.Decoder.PseudoHeaderOrder);
 
             _receivedHeaderLength = 0; // Reset for possible trailer accumulation
 

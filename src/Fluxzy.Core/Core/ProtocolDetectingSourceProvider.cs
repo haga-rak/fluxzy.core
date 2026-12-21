@@ -30,7 +30,8 @@ namespace Fluxzy.Core
             IExchangeContextBuilder contextBuilder,
             IDnsSolver dnsSolver,
             bool recoverHostNameFromSni = false,
-            ClientHelloCollector? clientHelloCollector = null)
+            ClientHelloCollector? clientHelloCollector = null,
+            ClientH2FingerprintCollector? clientH2FingerprintCollector = null)
             : base(idProvider)
         {
             _httpProvider = new FromProxyConnectSourceProvider(
@@ -39,7 +40,8 @@ namespace Fluxzy.Core
                 proxyAuthenticationMethod,
                 contextBuilder,
                 recoverHostNameFromSni,
-                clientHelloCollector);
+                clientHelloCollector,
+                clientH2FingerprintCollector);
 
             _socks5Provider = new Socks5SourceProvider(
                 secureConnectionUpdater,
@@ -48,7 +50,8 @@ namespace Fluxzy.Core
                 contextBuilder,
                 dnsSolver,
                 recoverHostNameFromSni,
-                clientHelloCollector);
+                clientHelloCollector,
+                clientH2FingerprintCollector);
         }
 
         public override async ValueTask<ExchangeSourceInitResult?> InitClientConnection(

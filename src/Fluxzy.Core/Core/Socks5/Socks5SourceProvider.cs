@@ -24,6 +24,7 @@ namespace Fluxzy.Core.Socks5
         private readonly IDnsSolver _dnsSolver;
         private readonly bool _recoverHostNameFromSni;
         private readonly ClientHelloCollector _clientHelloCollector;
+        private readonly ClientH2FingerprintCollector _clientH2FingerprintCollector;
 
         public Socks5SourceProvider(
             SecureConnectionUpdater secureConnectionUpdater,
@@ -32,10 +33,12 @@ namespace Fluxzy.Core.Socks5
             IExchangeContextBuilder contextBuilder,
             IDnsSolver dnsSolver,
             bool recoverHostNameFromSni = false,
-            ClientHelloCollector? clientHelloCollector = null)
+            ClientHelloCollector? clientHelloCollector = null,
+            ClientH2FingerprintCollector? clientH2FingerprintCollector = null)
             : base(idProvider)
         {
             _clientHelloCollector = clientHelloCollector ?? ClientHelloCollector.Disabled;
+            _clientH2FingerprintCollector = clientH2FingerprintCollector ?? ClientH2FingerprintCollector.Disabled;
             _secureConnectionUpdater = secureConnectionUpdater;
             _idProvider = idProvider;
             _authAdapter = new Socks5AuthenticationAdapter(proxyAuthenticationMethod);
@@ -215,9 +218,12 @@ namespace Fluxzy.Core.Socks5
             IDownStreamPipe downStreamPipe;
 
             if (authenticateResult.NegotiatedApplicationProtocol == System.Net.Security.SslApplicationProtocol.Http2) {
+                var fingerprintRecorder = _clientH2FingerprintCollector.Begin(ref contextBuilder);
+
                 var h2Pipe = new H2DownStreamPipe(
                     _idProvider, authority,
-                    authenticateResult.InStream, authenticateResult.OutStream, contextBuilder);
+                    authenticateResult.InStream, authenticateResult.OutStream, contextBuilder,
+                    fingerprintRecorder: fingerprintRecorder);
 
                 using var rsBuffer = RsBuffer.Allocate(1024);
                 await h2Pipe.Init(rsBuffer);

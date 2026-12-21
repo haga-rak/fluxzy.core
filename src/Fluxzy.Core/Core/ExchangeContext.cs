@@ -11,6 +11,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 using Fluxzy.Certificates;
 using Fluxzy.Clients;
+using Fluxzy.Clients.H2;
 using Fluxzy.Clients.Headers;
 using Fluxzy.Clients.Mock;
 using Fluxzy.Clients.Ssl;
@@ -231,6 +232,14 @@ namespace Fluxzy.Core
         ///     reads it, and when the ClientHello could be parsed.
         /// </summary>
         internal TlsClientHelloFingerprint? ClientHello { get; set; }
+
+        /// <summary>
+        ///     The HTTP/2 fingerprint of the client: what it sent before its first request, and
+        ///     the shape of that request. Only set while an active rule declares, through
+        ///     <see cref="IClientH2FingerprintConsumer" />, that it reads it, and for an exchange
+        ///     that the client sent over HTTP/2.
+        /// </summary>
+        internal H2Fingerprint? ClientH2Fingerprint { get; set; }
 
         /// <summary>
         ///     Register a response body substitution

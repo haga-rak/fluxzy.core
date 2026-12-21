@@ -174,6 +174,12 @@ namespace Fluxzy.Core
             }
         }
 
+        /// <summary>
+        ///     Whether an active rule reads the HTTP/2 fingerprint of the clients. Rules updated
+        ///     at runtime are followed.
+        /// </summary>
+        public bool CollectClientH2Fingerprint => _partitionedRules?.ReadsClientH2Fingerprint ?? false;
+
         public ProxyConfiguration?  GetInternalProxyAuthentication()
         {
             var preferredEndPoint = EndPoints

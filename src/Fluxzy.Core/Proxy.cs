@@ -176,12 +176,15 @@ namespace Fluxzy
             var runTimeSetting = _runTimeSetting;
             var clientHelloCollector = new ClientHelloCollector(() => runTimeSetting.ClientHelloCapture);
 
+            var clientH2FingerprintCollector =
+                new ClientH2FingerprintCollector(() => runTimeSetting.CollectClientH2Fingerprint);
+
             _proxyOrchestrator = new ProxyOrchestrator(
                 _runTimeSetting,
                 ExchangeSourceProviderHelper.GetSourceProvider(
                     startupSetting, secureConnectionManager,
                     IdProvider, certificateProvider, proxyAuthenticationMethod, exchangeContextBuilder,
-                    dnsSolver1, clientHelloCollector),
+                    dnsSolver1, clientHelloCollector, clientH2FingerprintCollector),
                 poolBuilder);
 
             if (!StartupSetting.AlterationRules.Any(t => t.Action is SkipSslTunnelingAction &&
