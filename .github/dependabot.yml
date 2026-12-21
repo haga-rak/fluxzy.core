@@ -9,3 +9,9 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    ignore:
+      # Major versions follow the target framework, see Fluxzy.Core.csproj
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.IO.Pipelines"
+        update-types: ["version-update:semver-major"]
