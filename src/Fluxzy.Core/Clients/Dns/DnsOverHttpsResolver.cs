@@ -274,6 +274,25 @@ namespace Fluxzy.Clients.Dns
         public List<DnsOverHttpsAnswer> Answers { get; set; } = new();
 
         [JsonPropertyName("Comment")]
+        [JsonConverter(typeof(DnsCommentJsonConverter))]
         public string? Comment { get; set; }
+    }
+
+    internal class DnsCommentJsonConverter : JsonConverter<string?>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            var root = document.RootElement;
+
+            return root.ValueKind == JsonValueKind.Array
+                ? string.Join("; ", root.EnumerateArray().Select(e => e.ToString()))
+                : root.ToString();
+        }
+
+        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+        {
+            writer.WriteStringValue(value);
+        }
     }
 }

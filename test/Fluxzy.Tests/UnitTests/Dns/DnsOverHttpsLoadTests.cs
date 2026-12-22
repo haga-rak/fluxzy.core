@@ -33,24 +33,22 @@ namespace Fluxzy.Tests.UnitTests.Dns
 
             var count = 0;
 
-            async Task<bool> DoRequest()
+            async Task<string?> DoRequest()
             {
                 var requestMessage = new HttpRequestMessage(HttpMethod.Head, $"https://nothing-{count++}-{Guid.NewGuid().ToString()}.yahoo.fr/favicon.ico");
 
                 // Act
                 using var response = await httpClient.SendAsync(requestMessage);
 
-                var res = response.StatusCode < (HttpStatusCode)500;
+                if (response.StatusCode < (HttpStatusCode)500)
+                    return null;
 
-                if (!res)
-                {
-                    var fullResponseMessage = await response.Content.ReadAsStringAsync();
-                }
+                response.Headers.TryGetValues("x-fluxzy-network-error", out var networkError);
 
-                return res;
+                return $"{(int)response.StatusCode} {string.Join(",", networkError ?? Array.Empty<string>())}";
             }
 
-            var tasks = new List<Task<bool>>();
+            var tasks = new List<Task<string?>>();
 
             for (int i = 0; i < 10; i++)
             {
@@ -59,7 +57,7 @@ namespace Fluxzy.Tests.UnitTests.Dns
 
             var results = await Task.WhenAll(tasks);
 
-            Assert.All(results, Assert.True);
+            Assert.All(results, Assert.Null);
         }
     }
 }
