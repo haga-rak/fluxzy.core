@@ -23,7 +23,9 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v3
       with:
-        dotnet-version: 10.0.x
+        dotnet-version: |
+          10.0.x
+          11.0.x
     - name: NuGet login (OIDC to temporary API key, valid 1 hour)
       uses: NuGet/login@v1
       id: nuget-login
