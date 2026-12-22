@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="MessagePack" Version="4.1.2" />
     <PackageReference Update="Nerdbank.GitVersioning" Version="3.10.91" />
     <PackageReference Include="Fluxzy.Core" Version="1.36.55" />
   </ItemGroup>
