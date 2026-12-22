@@ -65,6 +65,29 @@ namespace Fluxzy.Tests.UnitTests.Util
         }
 
         [Fact]
+        public void GetProcessInfo_WithRemotePort_MatchesTheConnectionOnly()
+        {
+            if (!IsSupportedPlatform)
+                return;
+
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+
+            var serverPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+            using var client = new TcpClient();
+            client.Connect(IPAddress.Loopback, serverPort);
+
+            var clientPort = ((IPEndPoint)client.Client.LocalEndPoint!).Port;
+
+            var processInfo = ProcessTracker.Instance.GetProcessInfo(clientPort, serverPort);
+
+            Assert.NotNull(processInfo);
+            Assert.Equal(Environment.ProcessId, processInfo.ProcessId);
+            Assert.Null(ProcessTracker.Instance.GetProcessInfo(clientPort, 1));
+        }
+
+        [Fact]
         public void GetProcessInfo_ZeroPort_ReturnsNull()
         {
             if (!IsSupportedPlatform)

@@ -12,9 +12,9 @@ namespace Fluxzy.Utils.ProcessTracking
     /// </summary>
     internal static class WindowsProcessHelper
     {
-        public static ProcessInfo? GetProcessInfo(int localPort)
+        public static ProcessInfo? GetProcessInfo(int localPort, int? remotePort)
         {
-            var pid = GetProcessIdFromPort(localPort);
+            var pid = GetProcessIdFromPort(localPort, remotePort);
 
             if (pid == null)
                 return null;
@@ -24,7 +24,7 @@ namespace Fluxzy.Utils.ProcessTracking
             return new ProcessInfo(pid.Value, processPath, processArguments);
         }
 
-        private static int? GetProcessIdFromPort(int localPort)
+        private static int? GetProcessIdFromPort(int localPort, int? remotePort)
         {
             const int afInet = 2; // AF_INET (IPv4)
             const int tcpTableOwnerPidAll = 5; // TCP_TABLE_OWNER_PID_ALL (listeners + connections)
@@ -53,7 +53,7 @@ namespace Fluxzy.Utils.ProcessTracking
                     if (result != WindowsNativeMethods.NoError)
                         return null;
 
-                    return FindProcessIdInTable(buffer.AsSpan(0, bufferSize), localPort);
+                    return FindProcessIdInTable(buffer.AsSpan(0, bufferSize), localPort, remotePort);
                 }
                 finally
                 {
@@ -66,7 +66,8 @@ namespace Fluxzy.Utils.ProcessTracking
             }
         }
 
-        private static int? FindProcessIdInTable(ReadOnlySpan<byte> tableBuffer, int localPort)
+        internal static int? FindProcessIdInTable(
+            ReadOnlySpan<byte> tableBuffer, int localPort, int? remotePort)
         {
             if (tableBuffer.Length < 4)
                 return null;
@@ -102,6 +103,10 @@ namespace Fluxzy.Utils.ProcessTracking
 
                 if (port == localPort)
                 {
+                    if (remotePort != null
+                        && NetworkToHostPort(MemoryMarshal.Read<int>(rowSpan.Slice(16, 4))) != remotePort)
+                        continue;
+
                     var owningPid = MemoryMarshal.Read<int>(rowSpan.Slice(20, 4));
 
                     // Several rows may share the same local port. TIME_WAIT rows carry no real

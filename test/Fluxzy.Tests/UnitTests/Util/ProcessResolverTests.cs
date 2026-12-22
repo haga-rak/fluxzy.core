@@ -19,10 +19,18 @@ namespace Fluxzy.Tests.UnitTests.Util
 
             public int? RequestedPort { get; private set; }
 
+            public int? RequestedRemotePort { get; private set; }
+
             public ProcessInfo? GetProcessInfo(int localPort)
             {
                 RequestedPort = localPort;
                 return _result;
+            }
+
+            public ProcessInfo? GetProcessInfo(int localPort, int remotePort)
+            {
+                RequestedRemotePort = remotePort;
+                return GetProcessInfo(localPort);
             }
         }
 
@@ -46,6 +54,7 @@ namespace Fluxzy.Tests.UnitTests.Util
 
             Assert.Same(expected, result);
             Assert.Equal(54321, tracker.RequestedPort);
+            Assert.Equal(44344, tracker.RequestedRemotePort);
         }
 
         [Fact]

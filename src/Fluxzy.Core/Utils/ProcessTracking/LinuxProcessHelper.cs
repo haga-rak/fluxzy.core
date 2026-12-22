@@ -12,10 +12,10 @@ namespace Fluxzy.Utils.ProcessTracking
     /// </summary>
     internal static class LinuxProcessHelper
     {
-        public static ProcessInfo? GetProcessInfo(int localPort)
+        public static ProcessInfo? GetProcessInfo(int localPort, int? remotePort)
         {
             // Find the socket inodes for the given port
-            var inodes = FindSocketInodesForPort(localPort);
+            var inodes = FindSocketInodesForPort(localPort, remotePort);
 
             if (inodes.Count == 0)
                 return null;
@@ -31,18 +31,18 @@ namespace Fluxzy.Utils.ProcessTracking
             return new ProcessInfo(pid.Value, processPath, processArguments);
         }
 
-        private static HashSet<long> FindSocketInodesForPort(int localPort)
+        private static HashSet<long> FindSocketInodesForPort(int localPort, int? remotePort)
         {
             // Try IPv4 first, then IPv6
-            var inodes = FindSocketInodesInFile("/proc/net/tcp", localPort);
+            var inodes = FindSocketInodesInFile("/proc/net/tcp", localPort, remotePort);
 
             if (inodes.Count == 0)
-                inodes = FindSocketInodesInFile("/proc/net/tcp6", localPort);
+                inodes = FindSocketInodesInFile("/proc/net/tcp6", localPort, remotePort);
 
             return inodes;
         }
 
-        private static HashSet<long> FindSocketInodesInFile(string path, int localPort)
+        private static HashSet<long> FindSocketInodesInFile(string path, int localPort, int? remotePort)
         {
             var inodes = new HashSet<long>();
 
@@ -52,7 +52,7 @@ namespace Fluxzy.Utils.ProcessTracking
             try
             {
                 using var reader = new StreamReader(path);
-                CollectSocketInodes(reader, localPort, inodes);
+                CollectSocketInodes(reader, localPort, remotePort, inodes);
             }
             catch (IOException)
             {
@@ -66,9 +66,11 @@ namespace Fluxzy.Utils.ProcessTracking
             return inodes;
         }
 
-        internal static void CollectSocketInodes(TextReader reader, int localPort, HashSet<long> inodes)
+        internal static void CollectSocketInodes(
+            TextReader reader, int localPort, int? remotePort, HashSet<long> inodes)
         {
             var portHex = localPort.ToString("X4", CultureInfo.InvariantCulture);
+            var remotePortHex = remotePort?.ToString("X4", CultureInfo.InvariantCulture);
 
             // Skip header line
             reader.ReadLine();
@@ -76,7 +78,7 @@ namespace Fluxzy.Utils.ProcessTracking
             string? line;
             while ((line = reader.ReadLine()) != null)
             {
-                var inode = ParseTcpLineForPort(line, portHex);
+                var inode = ParseTcpLineForPort(line, portHex, remotePortHex);
 
                 // Several entries may share the same local port. Sockets with no owning file
                 // descriptor (TIME_WAIT, connections still in the accept queue) report inode 0
@@ -86,7 +88,8 @@ namespace Fluxzy.Utils.ProcessTracking
             }
         }
 
-        private static long? ParseTcpLineForPort(ReadOnlySpan<char> line, ReadOnlySpan<char> portHex)
+        private static long? ParseTcpLineForPort(
+            ReadOnlySpan<char> line, ReadOnlySpan<char> portHex, string? remotePortHex)
         {
             // Format: sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid timeout inode
             // Example: 0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 12345 1 ...
@@ -122,9 +125,19 @@ namespace Fluxzy.Utils.ProcessTracking
             // Skip to inode field (field index 9, 0-based)
             line = line.Slice(spaceIndex).TrimStart();
 
-            // Skip rem_address
+            // Compare rem_address port
             spaceIndex = line.IndexOf(' ');
             if (spaceIndex < 0) return null;
+
+            if (remotePortHex != null)
+            {
+                var remoteAddress = line.Slice(0, spaceIndex);
+                var remotePortSpan = remoteAddress.Slice(remoteAddress.LastIndexOf(':') + 1);
+
+                if (!remotePortSpan.Equals(remotePortHex, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
+
             line = line.Slice(spaceIndex).TrimStart();
 
             // Skip st (state)

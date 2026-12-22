@@ -43,7 +43,7 @@ namespace Fluxzy.Utils.ProcessTracking
             }
 
             // Cache miss or expired - fetch fresh data
-            var result = GetProcessInfoInternal(localPort);
+            var result = GetProcessInfoInternal(localPort, null);
 
             if (result != null)
             {
@@ -53,16 +53,25 @@ namespace Fluxzy.Utils.ProcessTracking
             return result;
         }
 
-        private static ProcessInfo? GetProcessInfoInternal(int localPort)
+        /// <summary>
+        /// Never cached: a proxy looks a connection up once, so a cached entry could only be served
+        /// to another connection that reuses the same ports.
+        /// </summary>
+        public ProcessInfo? GetProcessInfo(int localPort, int remotePort)
+        {
+            return GetProcessInfoInternal(localPort, remotePort);
+        }
+
+        private static ProcessInfo? GetProcessInfoInternal(int localPort, int? remotePort)
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                return WindowsProcessHelper.GetProcessInfo(localPort);
+                return WindowsProcessHelper.GetProcessInfo(localPort, remotePort);
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                return LinuxProcessHelper.GetProcessInfo(localPort);
+                return LinuxProcessHelper.GetProcessInfo(localPort, remotePort);
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                return MacOsProcessHelper.GetProcessInfo(localPort);
+                return MacOsProcessHelper.GetProcessInfo(localPort, remotePort);
 
             throw new PlatformNotSupportedException(
                 "ProcessTracker is only supported on Windows, Linux, and macOS.");

@@ -12,16 +12,17 @@ namespace Fluxzy.Utils.ProcessTracking
     /// </summary>
     internal static class MacOsProcessHelper
     {
-        // Byte offsets into struct socket_fdinfo (see GetSocketLocalPort) and the socket constants we
+        // Byte offsets into struct socket_fdinfo (see SocketMatches) and the socket constants we
         // filter on. AF_INET / AF_INET6 / IPPROTO_TCP from <sys/socket.h> / <netinet/in.h>.
         private const int ProtocolOffset = 180; // psi.soi_protocol
         private const int FamilyOffset = 184;   // psi.soi_family
+        private const int RemotePortOffset = 264; // psi.soi_proto.pri_tcp.tcpsi_ini.insi_fport (net order)
         private const int LocalPortOffset = 268; // psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport (net order)
         private const int AfInet = 2;
         private const int AfInet6 = 30;
         private const int IpProtoTcp = 6;
 
-        public static ProcessInfo? GetProcessInfo(int localPort)
+        public static ProcessInfo? GetProcessInfo(int localPort, int? remotePort)
         {
             // Get all PIDs
             var pids = GetAllPids();
@@ -33,7 +34,7 @@ namespace Fluxzy.Utils.ProcessTracking
                 if (pid <= 0)
                     continue;
 
-                if (ProcessOwnsPort(pid, localPort))
+                if (ProcessOwnsPort(pid, localPort, remotePort))
                 {
                     var processPath = GetProcessPath(pid);
                     var processArguments = GetProcessArguments(pid);
@@ -78,7 +79,7 @@ namespace Fluxzy.Utils.ProcessTracking
             }
         }
 
-        private static bool ProcessOwnsPort(int pid, int localPort)
+        private static bool ProcessOwnsPort(int pid, int localPort, int? remotePort)
         {
             // Get file descriptor info size
             var bufferSize = MacOsNativeMethods.proc_pidinfo(
@@ -120,7 +121,7 @@ namespace Fluxzy.Utils.ProcessTracking
                             continue;
 
                         // Get socket info
-                        if (GetSocketLocalPort(pid, fd) == localPort)
+                        if (SocketMatches(pid, fd, localPort, remotePort))
                             return true;
                     }
                 }
@@ -137,7 +138,7 @@ namespace Fluxzy.Utils.ProcessTracking
             return false;
         }
 
-        private static int GetSocketLocalPort(int pid, int fd)
+        private static bool SocketMatches(int pid, int fd, int localPort, int? remotePort)
         {
             var buffer = ArrayPool<byte>.Shared.Rent(MacOsNativeMethods.SOCKET_FDINFO_SIZE);
 
@@ -155,7 +156,7 @@ namespace Fluxzy.Utils.ProcessTracking
                     // local-port field rather than an exact struct-size match: struct socket_fdinfo can
                     // grow across OS versions, and an exact compare silently broke the whole lookup.
                     if (result < LocalPortOffset + sizeof(int))
-                        return -1;
+                        return false;
 
                     var bufferSpan = buffer.AsSpan(0, result);
 
@@ -165,14 +166,20 @@ namespace Fluxzy.Utils.ProcessTracking
                     // psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport @268 (network byte order).
                     var family = MemoryMarshal.Read<int>(bufferSpan.Slice(FamilyOffset));
                     if (family != AfInet && family != AfInet6)
-                        return -1;
+                        return false;
 
                     var protocol = MemoryMarshal.Read<int>(bufferSpan.Slice(ProtocolOffset));
                     if (protocol != IpProtoTcp)
-                        return -1;
+                        return false;
 
                     var localPortNetworkOrder = MemoryMarshal.Read<int>(bufferSpan.Slice(LocalPortOffset));
-                    return NetworkToHostPort(localPortNetworkOrder);
+
+                    if (NetworkToHostPort(localPortNetworkOrder) != localPort)
+                        return false;
+
+                    var remotePortNetworkOrder = MemoryMarshal.Read<int>(bufferSpan.Slice(RemotePortOffset));
+
+                    return remotePort == null || NetworkToHostPort(remotePortNetworkOrder) == remotePort;
                 }
                 finally
                 {
