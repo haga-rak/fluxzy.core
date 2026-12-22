@@ -15,10 +15,15 @@ namespace Fluxzy.Tests.UnitTests.Util
 
         private static HashSet<long> Collect(int localPort, params string[] lines)
         {
+            return Collect(localPort, null, lines);
+        }
+
+        private static HashSet<long> Collect(int localPort, int? remotePort, params string[] lines)
+        {
             var content = string.Join("\n", new[] { Header }.Concat(lines));
             var result = new HashSet<long>();
 
-            LinuxProcessHelper.CollectSocketInodes(new StringReader(content), localPort, result);
+            LinuxProcessHelper.CollectSocketInodes(new StringReader(content), localPort, remotePort, result);
 
             return result;
         }
@@ -62,6 +67,18 @@ namespace Fluxzy.Tests.UnitTests.Util
                 "   1: 0100007F:A1B2 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 222 1 0000000000000000 20 0 0 10 -1");
 
             Assert.Equal(new HashSet<long> { 111, 222 }, inodes);
+        }
+
+        [Theory]
+        [InlineData(8080, 222)]
+        [InlineData(10000, 111)]
+        public void CollectSocketInodes_SharedLocalPort_KeepsTheRequestedConnection(int remotePort, long expected)
+        {
+            var inodes = Collect(41394, remotePort,
+                "   0: 0100007F:A1B2 0100007F:2710 01 00000000:00000000 00:00000000 00000000  1000        0 111 1 0000000000000000 20 0 0 10 -1",
+                "   1: 0100007F:A1B2 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 222 1 0000000000000000 20 0 0 10 -1");
+
+            Assert.Equal(new HashSet<long> { expected }, inodes);
         }
 
         [Fact]

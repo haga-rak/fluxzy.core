@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace Fluxzy.Utils.ProcessTracking
 {
     /// <summary>
-    /// Default resolver. Looks the process up in the local OS TCP table by connection source port.
+    /// Default resolver. Looks the process up in the local OS TCP table by connection source and destination ports.
     /// Only loopback connections are resolvable this way.
     /// </summary>
     public sealed class LocalTcpTableProcessResolver : IProcessInfoResolver
@@ -24,7 +24,8 @@ namespace Fluxzy.Utils.ProcessTracking
             if (!IPAddress.IsLoopback(context.RemoteEndPoint.Address))
                 return new ValueTask<ProcessInfo?>((ProcessInfo?) null);
 
-            return new ValueTask<ProcessInfo?>(_processTracker.GetProcessInfo(context.RemoteEndPoint.Port));
+            return new ValueTask<ProcessInfo?>(
+                _processTracker.GetProcessInfo(context.RemoteEndPoint.Port, context.LocalEndPoint.Port));
         }
     }
 }
