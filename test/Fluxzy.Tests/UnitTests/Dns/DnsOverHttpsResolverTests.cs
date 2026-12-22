@@ -1,6 +1,8 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
+using System.Linq;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Fluxzy.Clients.Dns;
 using Xunit;
@@ -23,6 +25,23 @@ namespace Fluxzy.Tests.UnitTests.Dns
 
             // Assert
             Assert.Contains(ip, result);
+        }
+
+        [Theory]
+        [InlineData("\"Response from 1.2.3.4.\"", "Response from 1.2.3.4.")]
+        [InlineData("[\"EDE(22): No Reachable Authority\"]", "EDE(22): No Reachable Authority")]
+        [InlineData("[\"first\",\"second\"]", "first; second")]
+        [InlineData("[]", "")]
+        [InlineData("null", null)]
+        public void Read_Response_With_Comment(string jsonComment, string? expected)
+        {
+            var json = "{\"Status\":0,\"Answer\":[{\"name\":\"a.com\",\"type\":1,\"TTL\":60,\"data\":\"1.2.3.4\"}]," +
+                       $"\"Comment\":{jsonComment}}}";
+
+            var response = JsonSerializer.Deserialize<DnsOverHttpsResponse>(json)!;
+
+            Assert.Equal(expected, response.Comment);
+            Assert.Equal("1.2.3.4", response.Answers.Single().Data);
         }
     }
 }
