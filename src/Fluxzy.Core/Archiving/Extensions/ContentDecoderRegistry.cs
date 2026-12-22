@@ -11,6 +11,7 @@ namespace Fluxzy
     ///     decoders for HTTP content-encodings the .NET runtime cannot decode natively (e.g. <c>compress</c>/LZW,
     ///     <c>zstd</c>).
     ///     gzip, deflate and brotli are always handled by Fluxzy and do not need to be registered.
+    ///     On .NET 11+, zstd is decoded natively unless a decoder is registered for it.
     /// </summary>
     /// <remarks>
     ///     The goal of this extension point is to keep <c>Fluxzy.Core</c> free of extra third-party dependencies:

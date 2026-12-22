@@ -87,7 +87,7 @@ namespace Fluxzy.Extensions
         /// <summary>
         ///     Wraps <paramref name="workStream" /> with a decoding stream for the given content-encoding token.
         ///     gzip, deflate and brotli are decoded natively; any other non-empty token is resolved through
-        ///     <see cref="ContentDecoderRegistry" />. A <see cref="FluxzyException" /> is thrown when no decoder
+        ///     <see cref="ContentDecoderRegistry" />, then zstd falls back to the .NET decoder on .NET 11+. A <see cref="FluxzyException" /> is thrown when no decoder
         ///     is registered for the encoding.
         /// </summary>
         internal static Stream GetDecodedStream(string? encodingToken, Stream workStream)
@@ -115,9 +115,14 @@ namespace Fluxzy.Extensions
                     if (ContentDecoderRegistry.TryGet(encodingToken, out var decoder))
                         return decoder.GetDecodedStream(workStream);
 
+#if NET11_0_OR_GREATER
+                    if (encodingToken == "zstd")
+                        return new ZstandardStream(workStream, CompressionMode.Decompress, false);
+#endif
+
                     throw new FluxzyException(
                         $"No decoder registered for content-encoding '{encodingToken}'. " +
-                        $"gzip, deflate and brotli are supported out of the box; register a decoder for " +
+                        $"gzip, deflate and brotli (and zstd on .NET 11+) are supported out of the box; register a decoder for " +
                         $"other encodings via ContentDecoderRegistry.Register(...).");
             }
         }

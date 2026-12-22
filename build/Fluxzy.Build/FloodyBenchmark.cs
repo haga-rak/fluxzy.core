@@ -24,7 +24,7 @@ namespace Fluxzy.Build
                 throw new DirectoryNotFoundException("Must be run from the root of the repository");
             
             await Command.RunAsync("dotnet",
-                $"publish --sc true -c Release src/Fluxzy -o \"{setting.FluxzyOutDirectory}\"",
+                $"publish --sc true -c Release -f net10.0 src/Fluxzy -o \"{setting.FluxzyOutDirectory}\"",
                 echoPrefix: "PUBLISH FLUXZY");
 
             var cloneDirectory = setting.FloodyCloneDirectory;

@@ -16,13 +16,17 @@ namespace Fluxzy.Cli
 {
     public static class FluxzyStartup
     {
+#if !NET11_0_OR_GREATER
         private static int _decodersRegistered;
+#endif
 
         public static async Task<int> Run(string[] args, OutputConsole? outputConsole, CancellationToken token,
             EnvironmentProvider? environmentProvider = null)
         {
+#if !NET11_0_OR_GREATER
             if (Interlocked.Exchange(ref _decodersRegistered, 1) == 0)
                 ContentDecoderRegistry.Register(new ZstandardContentDecoder());
+#endif
 
             var currentEnvironmentProvider = environmentProvider ?? new SystemEnvironmentProvider();
 

@@ -121,7 +121,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fluxzy.Core.Pcap\Fluxzy.Core.Pcap.csproj" />
-    <ProjectReference Include="..\..\src\Fluxzy.Core.Pcap.Cli\Fluxzy.Core.Pcap.Cli.csproj" />
     <ProjectReference Include="..\..\src\Fluxzy.Extensions\Fluxzy.Extensions.csproj" />
     <ProjectReference Include="..\..\src\Fluxzy\fluxzy.csproj" />
   </ItemGroup>
@@ -158,11 +157,6 @@
   <ItemGroup>
     <PackageReference Update="Nerdbank.GitVersioning" Version="3.10.91" />
   </ItemGroup>
-
-  <!-- The net10.0 CLI brings its own fluxzynetcap runtime config, which cannot load the net11.0 Fluxzy.Core -->
-  <Target Name="CopyMatchingFluxzyNetCapConfig" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(TargetFramework)' == 'net11.0'">
-    <Copy SourceFiles="..\..\src\Fluxzy.Core.Pcap.Cli\bin\$(Configuration)\$(TargetFramework)\fluxzynetcap.runtimeconfig.json;..\..\src\Fluxzy.Core.Pcap.Cli\bin\$(Configuration)\$(TargetFramework)\fluxzynetcap.deps.json" DestinationFolder="$(OutDir)" />
-  </Target>
 
   <ProjectExtensions><VisualStudio><UserProperties /></VisualStudio></ProjectExtensions>
 
