@@ -423,6 +423,8 @@ namespace Fluxzy.Cli.Commands
                 }
             }
 
+            WarnIfEmbeddedCertificateTrusted(diagnostic);
+
             var certificateProvider = new CertificateProvider(proxyStartUpSetting.CaCertificate,
                 noCertCache ? new InMemoryCertificateCache() : new FileSystemCertificateCache(proxyStartUpSetting));
 
@@ -586,6 +588,28 @@ namespace Fluxzy.Cli.Commands
                     options.TimestampFormat = "HH:mm:ss.fff ";
                 });
             });
+        }
+
+        private static void WarnIfEmbeddedCertificateTrusted(IStandardStreamWriter diagnostic)
+        {
+            if (new SystemEnvironmentProvider().EnvironmentVariableActive(EmbeddedCertificateWarning.DisableVariable)) {
+                return;
+            }
+
+            try {
+                using var embedded = FluxzySecurity.LoadEmbeddedCertificate();
+
+                if (!new DefaultCertificateAuthorityManager().IsCertificateInstalled(embedded)) {
+                    return;
+                }
+
+                diagnostic.WriteLine(
+                    "WARNING: the fluxzy built-in root CA is trusted on this machine. Its private key is public: " +
+                    "anyone can intercept the TLS traffic of this machine for as long as it stays trusted. " +
+                    $"Remove it with `fluxzy cert uninstall {embedded.Thumbprint}`.");
+            }
+            catch (Exception) {
+            }
         }
 
         private static bool ValidateSetting(
