@@ -69,7 +69,11 @@ namespace Fluxzy
                 if (!fileInfo.Exists)
                     return;
 
-                await using var fsInput = fileInfo.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                var isMeta = fileInfo.FullName == DirectoryArchiveHelper.GetMetaPath(directoryInfo.FullName);
+
+                await using Stream fsInput = isMeta
+                    ? new MemoryStream(File.ReadAllBytes(fileInfo.FullName))
+                    : fileInfo.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
                 if (fsInput.Length == 0)
                     return;

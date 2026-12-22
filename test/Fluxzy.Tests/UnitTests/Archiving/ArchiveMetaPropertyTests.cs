@@ -863,6 +863,61 @@ namespace Fluxzy.Tests.UnitTests.Archiving
         }
 
         [Fact]
+        public async Task Meta_Can_Be_Changed_While_The_Directory_Is_Packed()
+        {
+            var writer = CreateInitializedWriter();
+            var updated = false;
+
+            using var output = new CallbackOnWriteStream(() => {
+                if (updated)
+                    return;
+
+                updated = true;
+                writer.UpdateProperty(MutesKey, MutesValue);
+            });
+
+            await new FxzyDirectoryPackager().Pack(_baseDirectory, output, null);
+            writer.Dispose();
+
+            Assert.True(updated);
+            Assert.Equal(MutesValue, ReadDirectoryMeta().Properties[MutesKey]);
+        }
+
+        private sealed class CallbackOnWriteStream : MemoryStream
+        {
+            private readonly System.Action _onWrite;
+
+            public CallbackOnWriteStream(System.Action onWrite)
+            {
+                _onWrite = onWrite;
+            }
+
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                _onWrite();
+                base.Write(buffer, offset, count);
+            }
+
+            public override void Write(ReadOnlySpan<byte> buffer)
+            {
+                _onWrite();
+                base.Write(buffer);
+            }
+
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            {
+                _onWrite();
+                return base.WriteAsync(buffer, offset, count, cancellationToken);
+            }
+
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                _onWrite();
+                return base.WriteAsync(buffer, cancellationToken);
+            }
+        }
+
+        [Fact]
         public async Task Concurrent_Writers_On_The_Same_Directory_Keep_Every_Change()
         {
             const int writerCount = 4;
@@ -873,12 +928,12 @@ namespace Fluxzy.Tests.UnitTests.Archiving
             using var readerStop = new CancellationTokenSource();
 
             // meta.json must be complete at any time for a reader
-            var readerTask = Task.Run(async () => {
+            var readerTask = Task.Factory.StartNew(() => {
                 var readCount = 0;
 
                 while (!readerStop.IsCancellationRequested) {
                     try {
-                        var content = await File.ReadAllBytesAsync(MetaPath);
+                        var content = File.ReadAllBytes(MetaPath);
 
                         Assert.NotNull(JsonSerializer.Deserialize<ArchiveMetaInformation>(content,
                             GlobalArchiveOption.DefaultSerializerOptions));
@@ -889,11 +944,11 @@ namespace Fluxzy.Tests.UnitTests.Archiving
                         // On Windows, the file may be briefly unavailable while it is replaced
                     }
 
-                    await Task.Delay(1);
+                    Thread.Sleep(1);
                 }
 
                 return readCount;
-            });
+            }, TaskCreationOptions.LongRunning);
 
             var writerTasks = Enumerable.Range(0, writerCount).Select(writerIndex => Task.Run(() => {
                 // The last writer is not initialized, as the ones used to paste exchanges
