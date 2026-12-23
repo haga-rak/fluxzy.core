@@ -2,7 +2,7 @@
 
 ### Description
 
-Add Authorization Bearer token to the request header.
+Set the Authorization header of the request to a Bearer token. An Authorization header sent by the client is replaced. The token accepts variables, as `${env.API_TOKEN}`.
 
 ### Evaluation scope
 
@@ -25,7 +25,7 @@ The following table describes the customizable properties available for this act
 :::
 | Property | Type | Description | DefaultValue |
 | :------- | :------- | :------- | -------- |
-| token | string |  |  |
+| token | string | The token, without the `Bearer` prefix. Accepts variables. |  |
 
 :::
 ### Example of usage
@@ -41,6 +41,18 @@ rules:
   actions:
   - typeKind: AddAuthorizationBearerAction
     token: your_token_here
+```
+
+
+Take the token from an environment variable of the fluxzy process, so that the rule file holds no secret.
+
+```yaml
+rules:
+- filter:
+    typeKind: AnyFilter
+  actions:
+  - typeKind: AddAuthorizationBearerAction
+    token: ${env.API_TOKEN}
 ```
 
 

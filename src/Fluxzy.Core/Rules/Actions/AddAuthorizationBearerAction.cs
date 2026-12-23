@@ -9,9 +9,13 @@ using Fluxzy.Core.Breakpoints;
 namespace Fluxzy.Rules.Actions
 {
     /// <summary>
-    ///     Add Authorization Bearer token to the request header.
+    ///     Set the Authorization header of the request to a Bearer token. An Authorization header sent by the
+    ///     client is replaced. The token accepts variables, as <c>${env.API_TOKEN}</c>.
     /// </summary>
-    [ActionMetadata("Add Authorization Bearer token to the request header.")]
+    [ActionMetadata(
+        "Set the Authorization header of the request to a Bearer token. " +
+        "An Authorization header sent by the client is replaced. " +
+        "The token accepts variables, as `${env.API_TOKEN}`.")]
     public class AddAuthorizationBearerAction : Action
     {
         public AddAuthorizationBearerAction(string token)
@@ -22,7 +26,7 @@ namespace Fluxzy.Rules.Actions
         /// <summary>
         ///    Bearer token
         /// </summary>
-        [ActionDistinctive]
+        [ActionDistinctive(Description = "The token, without the `Bearer` prefix. Accepts variables.")]
         public string Token { get; set; }
 
         public override FilterScope ActionScope => FilterScope.RequestHeaderReceivedFromClient;
@@ -33,9 +37,9 @@ namespace Fluxzy.Rules.Actions
             ExchangeContext context, Exchange? exchange, Connection? connection, FilterScope scope,
             BreakPointManager breakPointManager)
         {
-            context.RequestHeaderAlterations.Add(new HeaderAlterationAdd(
+            context.RequestHeaderAlterations.Add(new HeaderAlterationReplace(
                 "Authorization",
-                $"Bearer {Token}"));
+                $"Bearer {Token.EvaluateVariable(context)}", true));
 
             return default;
         }
@@ -44,6 +48,10 @@ namespace Fluxzy.Rules.Actions
         {
             yield return new ActionExample("Add Authorization Bearer token to the request header",
                 new AddAuthorizationBearerAction("your_token_here"));
+
+            yield return new ActionExample(
+                "Take the token from an environment variable of the fluxzy process, so that the rule file holds no secret",
+                new AddAuthorizationBearerAction("${env.API_TOKEN}"));
         }
     }
 }
