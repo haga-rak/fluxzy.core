@@ -30,10 +30,18 @@ namespace Fluxzy.Cli.Commands.TlsClients
     {
         private const string Unknown = "(unknown)";
 
+        /// <summary>
+        /// How long `listen` holds a connection that ended without a request before it prints it.
+        /// A browser opens more connections than it uses and closes the spare ones as soon as one
+        /// carries its request: that one tells more of the same client, and comes a moment later.
+        /// </summary>
+        private static readonly TimeSpan RequestlessClientDelay = TimeSpan.FromSeconds(1);
+
         public Command Build(CancellationToken cancellationToken)
         {
             var command = new Command("tls-client",
-                "See the TLS fingerprint (JA4) of clients, and what the database of known TLS clients says of them");
+                "See the TLS fingerprint (JA4) and the HTTP/2 fingerprint of clients, and what the database of " +
+                "known TLS clients says of them");
 
             command.AddCommand(BuildListenCommand(cancellationToken));
             command.AddCommand(BuildScanCommand());
@@ -398,6 +406,8 @@ namespace Fluxzy.Cli.Commands.TlsClients
                 "does not trust the certificate is printed too. A client that offers HTTP/2 is answered over " +
                 "HTTP/2 and printed with its HTTP/2 fingerprint, read from its first request: when it was " +
                 "printed before without it, for a connection it gave up, it is printed again. A connection " +
+                "that ends without a request is printed a second later, unless the same client sent a " +
+                "request in between. A connection " +
                 "that resumes a TLS session is not printed: its JA4 is not the one of a first connection");
 
             var nameOption = new Option<string?>(
@@ -489,8 +499,35 @@ namespace Fluxzy.Cli.Commands.TlsClients
                 var withoutServerNameSaid = 0;
                 var resumedSaid = 0;
                 var outputLock = new object();
+                var held = new List<Task>();
+                var stopToken = stopSource.Token;
 
                 void OnClient(ListenedClient client)
+                {
+                    if (client.SentRequest) {
+                        Print(client);
+
+                        return;
+                    }
+
+                    lock (held) {
+                        held.Add(PrintLater(client));
+                    }
+                }
+
+                async Task PrintLater(ListenedClient client)
+                {
+                    try {
+                        await Task.Delay(RequestlessClientDelay, stopToken);
+                    }
+                    catch (OperationCanceledException) {
+                        // The listener stops: now or never
+                    }
+
+                    Print(client);
+                }
+
+                void Print(ListenedClient client)
                 {
                     var fingerprint = client.Fingerprint;
 
@@ -622,6 +659,15 @@ namespace Fluxzy.Cli.Commands.TlsClients
                     catch (OperationCanceledException) {
                     }
                 }
+
+                // The listener is stopped: no connection is added to the ones that wait to be printed
+                Task[] waiting;
+
+                lock (held) {
+                    waiting = held.ToArray();
+                }
+
+                await Task.WhenAll(waiting);
             });
 
             return command;

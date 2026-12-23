@@ -745,6 +745,14 @@ namespace Fluxzy.Tests.Cli
         private const string FirefoxH2 = "1:65536;2:0;4:131072;5:16384|12517377|0|m,p,a,s";
         private const string CurlH2 = "3:100;4:65536;2:0|1048510465|0|m,s,a,p";
 
+        /// <summary>
+        ///     The time after which a connection that ended without a request is printed.
+        /// </summary>
+        private static Task UntilARequestlessClientIsPrinted()
+        {
+            return Task.Delay(TimeSpan.FromSeconds(1.5));
+        }
+
         private static string Labels(string ja4, string? h2Fingerprint = null)
         {
             return string.Join(", ", TlsClientDatabase.BuiltIn.Find(ja4, h2Fingerprint).Select(e => e.Label));
@@ -830,6 +838,7 @@ namespace Fluxzy.Tests.Cli
 
             // It does not trust the certificate, then it does
             await listener.SendClientHelloOnly("chrome");
+            await UntilARequestlessClientIsPrinted();
             await listener.Get("chrome");
 
             // Nothing new
@@ -878,6 +887,7 @@ namespace Fluxzy.Tests.Cli
             await listener.SendClientHelloOnly(first);
             await listener.SendClientHelloOnly(resumed);
             await listener.SendClientHelloOnly(resumed);
+            await UntilARequestlessClientIsPrinted();
             await listener.Get("node-tls");
 
             Assert.Equal(0, await listener.WaitForExit());
@@ -918,7 +928,33 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal(3, TlsClientCommand.Lines(listener.Output).Length);
 
             Assert.Equal(2, listener.Error.Split("sent no server name").Length);
-            Assert.Contains(ClientHelloCapturesTests.Fingerprint(hello)!.Ja4 + " comes from", listener.Error);
+
+            // The one of the two that was printed first
+            Assert.Contains(
+                new[] { hello, other }.Select(h => ClientHelloCapturesTests.Fingerprint(h)!.Ja4 + " comes from"),
+                listener.Error.Contains);
+        }
+
+        [Fact]
+        public async Task Listen_Does_Not_Print_A_Connection_Left_Unused_By_A_Client_That_Sends_A_Request()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            await using var listener = await Listener.Start("--count", "2");
+
+            // A browser opens two connections and closes the one it does not use
+            await listener.SendClientHelloOnly("chrome");
+            await listener.Get("chrome");
+
+            await UntilARequestlessClientIsPrinted();
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(new[] {
+                $"{chrome.Ja4}  {ChromiumH2}  {Labels(chrome.Ja4, ChromiumH2)}",
+                $"{TlsClientCommand.Capture("node-tls").Ja4}  {Labels(TlsClientCommand.Capture("node-tls").Ja4)}"
+            }, TlsClientCommand.Lines(listener.Output));
         }
 
         [Fact]
@@ -1233,6 +1269,7 @@ namespace Fluxzy.Tests.Cli
             // The file says more than a connection given up in the handshake, and as much as a whole one
             await using (var listener = await Listener.Start(args.Concat(new[] { "--count", "2" }).ToArray())) {
                 await listener.SendClientHelloOnly("chrome");
+                await UntilARequestlessClientIsPrinted();
                 await listener.Get("chrome");
 
                 Assert.Equal(0, await listener.WaitForExit());

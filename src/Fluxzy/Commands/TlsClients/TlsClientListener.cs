@@ -25,12 +25,13 @@ namespace Fluxzy.Cli.Commands.TlsClients
     {
         public ListenedClient(
             TlsClientHelloFingerprint fingerprint, string? serverName, string? userAgent,
-            H2Fingerprint? h2Fingerprint = null)
+            H2Fingerprint? h2Fingerprint = null, bool sentRequest = false)
         {
             Fingerprint = fingerprint;
             ServerName = serverName;
             UserAgent = userAgent;
             H2Fingerprint = h2Fingerprint;
+            SentRequest = sentRequest;
         }
 
         public TlsClientHelloFingerprint Fingerprint { get; }
@@ -48,6 +49,12 @@ namespace Fluxzy.Cli.Commands.TlsClients
         /// when the client did not pick HTTP/2, or sent no request over it
         /// </summary>
         public H2Fingerprint? H2Fingerprint { get; }
+
+        /// <summary>
+        /// False for a connection that ended before a request was read: the client gave up in
+        /// the handshake, or opened a connection it did not use
+        /// </summary>
+        public bool SentRequest { get; }
 
         /// <summary>
         /// True when the ClientHello offers to resume a TLS session. It then holds an extension
@@ -187,7 +194,8 @@ namespace Fluxzy.Cli.Commands.TlsClients
         private static ListenedClient ToClient(ClientHelloReadResult clientHello, Request request)
         {
             return new ListenedClient(
-                clientHello.Fingerprint!, clientHello.ServerName, request.UserAgent, request.H2Fingerprint);
+                clientHello.Fingerprint!, clientHello.ServerName, request.UserAgent, request.H2Fingerprint,
+                request.Read);
         }
 
         /// <summary>
@@ -211,6 +219,7 @@ namespace Fluxzy.Cli.Commands.TlsClients
             if (secureStream.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2) {
                 var firstRequest = await Http2FirstRequestReader.Read(secureStream, token);
 
+                request.Read = true;
                 request.H2Fingerprint = firstRequest.Fingerprint;
                 request.UserAgent = ReadUserAgent(firstRequest.Header);
 
@@ -223,7 +232,10 @@ namespace Fluxzy.Cli.Commands.TlsClients
                 return;
             }
 
-            request.UserAgent = ReadUserAgent(await ReadRequestHeader(secureStream, token));
+            var requestHeader = await ReadRequestHeader(secureStream, token);
+
+            request.Read = requestHeader.Length != 0;
+            request.UserAgent = ReadUserAgent(requestHeader);
 
             var body = Encoding.UTF8.GetBytes(_page(ToClient(clientHello, request)));
 
@@ -244,6 +256,8 @@ namespace Fluxzy.Cli.Commands.TlsClients
         /// </summary>
         private sealed class Request
         {
+            public bool Read { get; set; }
+
             public string? UserAgent { get; set; }
 
             public H2Fingerprint? H2Fingerprint { get; set; }
