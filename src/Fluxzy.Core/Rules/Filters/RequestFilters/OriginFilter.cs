@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fluxzy.Core;
 using Fluxzy.Misc;
+using Fluxzy.Rules.Extensions;
 
 namespace Fluxzy.Rules.Filters.RequestFilters
 {
@@ -271,6 +272,24 @@ namespace Fluxzy.Rules.Filters.RequestFilters
 
                 return true;
             }
+        }
+    }
+
+    public static class OriginFilterExtensions
+    {
+        /// <summary>
+        ///     Adds a filter that selects the exchanges going to one of the origins. An origin is a scheme,
+        ///     a host and an optional port: <c>https://api.example.com</c>, <c>http://localhost:5001</c>.
+        /// </summary>
+        /// <param name="filterBuilder">The filter builder.</param>
+        /// <param name="origins">The origins to select.</param>
+        /// <returns>
+        ///     An instance of <see cref="IConfigureActionBuilder" /> with the filter added.
+        /// </returns>
+        public static IConfigureActionBuilder WhenOriginIn(
+            this IConfigureFilterBuilder filterBuilder, params string[] origins)
+        {
+            return filterBuilder.When(new OriginFilter(origins));
         }
     }
 }
