@@ -7,6 +7,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Fluxzy.Certificates;
 using Fluxzy.Cli;
 using Fluxzy.Cli.Commands;
 using Fluxzy.Readers;
@@ -32,8 +33,14 @@ namespace Fluxzy.Tests.Cli
             var standardError = new OutputWriterNotifier(true);
             var console = new OutputConsole(standardOutput, standardError, "");
 
+            // The output must not depend on whether this machine trusts the built-in root CA,
+            // that warning is covered by EmbeddedCertificateTrustWarningTests
+            var environment = new OverlayEnvironmentProvider(new() {
+                [EmbeddedCertificateWarning.DisableVariable] = "1"
+            });
+
             var exitCode = await FluxzyStartup.Run(new[] { "run" }.Concat(args).ToArray(), console,
-                CancellationToken.None);
+                CancellationToken.None, environment);
 
             return (exitCode, standardOutput.GetOutput(), standardError.GetOutput());
         }

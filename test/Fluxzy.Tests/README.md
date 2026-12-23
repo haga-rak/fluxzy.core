@@ -7,7 +7,6 @@
 
 - Test must run on an elevated privilege (see below to run without it)
 - Install a pcap engine 
-- Install default certificate 
 - Add `true` and `false` commands must be available (windows only),  `git-bash` can provide these commands. 
 
 # Running without elevated privileges (Linux)
@@ -32,17 +31,19 @@ variable says, use `--filter "Category!=RequiresElevation"`.
 A new test that needs raw capture or any other privilege must use one of the two attributes
 instead of `[Fact]` / `[Theory]`.
 
-## Trusting the fluxzy root certificate
+## Root certificate of the tests
 
-This is the one step that needs root, once per machine. Without it, every test going through
-an HTTPS target fails with `PartialChain`.
+The tests do not use the fluxzy built-in root CA, whose private key is public, and it does not
+need to be trusted by the machine. If it still is from an earlier setup, remove it with
+`fluxzy cert uninstall <thumbprint>` (`fluxzy cert list` shows it).
 
-```bash
-dotnet run --project src/Fluxzy -f net10.0 -- cert export /tmp/fluxzy-ca.pem
+On its first run, the test assembly creates a root CA unique to the machine and the user at
+`%appdata%/.fluxzy-tests/rootca.pfx` (`~/.config/.fluxzy-tests/rootca.pfx` on Linux), points
+`FLUXZY_ROOT_CERTIFICATE` at it for the test process and makes the HTTP clients of the tests trust it:
 
-# Fedora / RHEL
-sudo cp /tmp/fluxzy-ca.pem /etc/pki/ca-trust/source/anchors/fluxzy-ca.crt && sudo update-ca-trust
+- Linux: it is added to the `CurrentUser\Root` store of .NET, which needs no privilege.
+- Windows: it is added to `LocalMachine\Root` when the process is elevated, to `CurrentUser\Root`
+  otherwise, which shows a confirmation dialog once.
+- macOS: it is added to the keychain.
 
-# Debian / Ubuntu
-sudo cp /tmp/fluxzy-ca.pem /usr/local/share/ca-certificates/fluxzy-ca.crt && sudo update-ca-certificates
-```
+When `FLUXZY_ROOT_CERTIFICATE` is already set, the tests use that root CA instead of creating one.

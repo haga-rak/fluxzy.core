@@ -48,7 +48,7 @@ namespace Fluxzy.Cli
 
             var instanceIdentifier = Guid.NewGuid().ToString();
 
-            var startCommandBuilder = new StartCommandBuilder(instanceIdentifier);
+            var startCommandBuilder = new StartCommandBuilder(instanceIdentifier, currentEnvironmentProvider, null);
             var certificateCommandBuilder = new CertificateCommandBuilder();
             var packCommandBuilder = new PackCommandBuilder();
             var dissectCommandBuilder = new DissectCommandBuilder();
