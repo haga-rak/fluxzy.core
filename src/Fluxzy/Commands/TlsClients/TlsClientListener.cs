@@ -76,6 +76,9 @@ namespace Fluxzy.Cli.Commands.TlsClients
     {
         private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
 
+        // What a client is given to close a connection once it is answered
+        private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+
         // HTTP/2 first: it is picked for a client that offers both, which shows its HTTP/2 fingerprint
         private static readonly List<SslApplicationProtocol> Protocols = new() {
             SslApplicationProtocol.Http2, SslApplicationProtocol.Http11
@@ -179,16 +182,28 @@ namespace Fluxzy.Cli.Commands.TlsClients
             }
 
             var request = new Request();
+            var reported = false;
+
+            void Report()
+            {
+                if (reported) {
+                    return;
+                }
+
+                reported = true;
+
+                _onClient(ToClient(clientHello, request));
+            }
 
             try {
-                await Answer(clientHello, request, token);
+                await Answer(clientHello, request, Report, token);
             }
             catch (Exception ex) when (ex is IOException or AuthenticationException or SocketException
                                            or OperationCanceledException or ObjectDisposedException) {
                 // What was read up to there is what is reported: the ClientHello at least
             }
 
-            _onClient(ToClient(clientHello, request));
+            Report();
         }
 
         private static ListenedClient ToClient(ClientHelloReadResult clientHello, Request request)
@@ -201,9 +216,11 @@ namespace Fluxzy.Cli.Commands.TlsClients
         /// <summary>
         /// Completes the handshake, reads the request and answers it. What the request tells of
         /// the client is left in <paramref name="request" /> as soon as it is read, for a client
-        /// that does not wait for the answer.
+        /// that does not wait for the answer. <paramref name="answered" /> is called once the
+        /// answer is sent, before the client is given the time to close the connection.
         /// </summary>
-        private async Task Answer(ClientHelloReadResult clientHello, Request request, CancellationToken token)
+        private async Task Answer(
+            ClientHelloReadResult clientHello, Request request, Action answered, CancellationToken token)
         {
             await using var secureStream = new SslStream(clientHello.Stream, true);
 
@@ -229,6 +246,10 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
                 await secureStream.ShutdownAsync();
 
+                answered();
+
+                await ReadUntilClosed(secureStream, token);
+
                 return;
             }
 
@@ -249,6 +270,34 @@ namespace Fluxzy.Cli.Commands.TlsClients
             await secureStream.WriteAsync(header, token);
             await secureStream.WriteAsync(body, token);
             await secureStream.ShutdownAsync();
+
+            answered();
+
+            await ReadUntilClosed(secureStream, token);
+        }
+
+        /// <summary>
+        /// Reads what the client still sends until it closes the connection, for a moment at
+        /// most. A connection closed while it holds data that was not read is reset, and the
+        /// client can lose the answer it has not read yet. An HTTP/2 client goes on sending
+        /// after its request: the acknowledgement of the settings it got, for one.
+        /// </summary>
+        private static async Task ReadUntilClosed(Stream stream, CancellationToken token)
+        {
+            using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+            timeoutSource.CancelAfter(CloseTimeout);
+
+            var buffer = new byte[4096];
+
+            try {
+                while (await stream.ReadAsync(buffer, timeoutSource.Token) > 0) {
+                }
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException
+                                           or ObjectDisposedException) {
+                // Closed in its own way, or still open: the answer had the time to be read
+            }
         }
 
         /// <summary>

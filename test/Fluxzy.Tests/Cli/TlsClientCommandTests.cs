@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -1102,6 +1103,58 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal("h2", printed.GetProperty("alpn")[0].GetString());
             Assert.False(printed.TryGetProperty("h2Fingerprint", out _));
             Assert.False(printed.TryGetProperty("userAgent", out _));
+        }
+
+        [Fact]
+        public async Task Listen_Answers_A_Client_That_Goes_On_Sending_After_Its_Request()
+        {
+            await using var listener = await Listener.Start("--count", "1");
+
+            using var client = new TcpClient();
+
+            await client.ConnectAsync(listener.EndPoint.Address, listener.EndPoint.Port);
+
+            await using var stream = new SslStream(client.GetStream());
+
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
+                TargetHost = "localhost",
+                ApplicationProtocols = new List<SslApplicationProtocol> { SslApplicationProtocol.Http2 },
+                RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                AllowTlsResume = false
+            });
+
+            static byte[] Frame(H2FrameType type, HeaderFlags flags, int streamIdentifier, params byte[] body)
+            {
+                var frame = new byte[9 + body.Length];
+
+                new H2Frame(body.Length, type, flags, streamIdentifier).Write(frame);
+                body.CopyTo(frame, 9);
+
+                return frame;
+            }
+
+            // :method GET, :scheme https, :authority h and :path /, as entries of the static table
+            // of HPACK and one literal. Then frames that the listener has no reason to read: a
+            // connection closed with them unread is reset, and the answer is lost with it.
+            var sent = H2ShapedClient.BuildFirstFlight(H2Fingerprint.Parse(CurlH2))
+                                     .Concat(Frame(H2FrameType.Headers, HeaderFlags.EndHeaders | HeaderFlags.EndStream, 1,
+                                         0x82, 0x87, 0x01, 0x01, (byte) 'h', 0x84))
+                                     .Concat(Enumerable.Repeat(Frame(H2FrameType.Ping, HeaderFlags.None, 0, new byte[8]), 64)
+                                                       .SelectMany(f => f))
+                                     .ToArray();
+
+            await stream.WriteAsync(sent);
+            await stream.FlushAsync();
+
+            // The answer is written and the connection would be closed by now
+            await Task.Delay(500);
+
+            using var received = new MemoryStream();
+
+            await stream.CopyToAsync(received).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Contains($"\nh2: {CurlH2}\n", Encoding.UTF8.GetString(received.ToArray()));
+            Assert.Equal(0, await listener.WaitForExit());
         }
 
         [Theory]
