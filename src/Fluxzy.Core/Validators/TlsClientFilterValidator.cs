@@ -91,7 +91,7 @@ namespace Fluxzy.Validators
             return pattern != null && !pattern.Contains("${", StringComparison.Ordinal);
         }
 
-        private static IEnumerable<Filter> Flatten(Filter? filter)
+        internal static IEnumerable<Filter> Flatten(Filter? filter)
         {
             if (filter == null)
                 yield break;

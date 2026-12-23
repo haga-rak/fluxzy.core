@@ -38,6 +38,20 @@ namespace Fluxzy.Tests.UnitTests.Rules.Extensions
         }
 
         [Fact]
+        public void ValidateWhenOriginIn()
+        {
+            _setting.ConfigureRule()
+                    .WhenOriginIn("https://fakehost.com", "http://localhost:5001")
+                    .Do(new ApplyCommentAction("comment"));
+
+            var targetFilter = _setting.AlterationRules.First().Filter as OriginFilter;
+
+            Assert.Single(_setting.AlterationRules);
+            Assert.NotNull(targetFilter);
+            Assert.Equal(new[] { "https://fakehost.com", "http://localhost:5001" }, targetFilter.Origins);
+        }
+
+        [Fact]
         public void ValidateWhenHostIn()
         {
             _setting.ConfigureRule()

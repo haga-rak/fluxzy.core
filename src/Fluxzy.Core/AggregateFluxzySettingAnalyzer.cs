@@ -16,7 +16,8 @@ namespace Fluxzy
             new OutOfScopeValidator(),
             new ActionValidator(),
             new TlsClientFilterValidator(),
-            new UnsetEnvironmentVariableValidator()
+            new UnsetEnvironmentVariableValidator(),
+            new OriginFilterValidator()
         };
 
         public IEnumerable<ValidationResult> Validate(FluxzySetting setting)
