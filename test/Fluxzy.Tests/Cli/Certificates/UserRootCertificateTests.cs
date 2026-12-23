@@ -117,17 +117,20 @@ namespace Fluxzy.Tests.Cli.Certificates
         [Fact]
         public async Task Concurrent_Calls_Yield_One_Certificate()
         {
-            var path = NewCertificatePath();
+            // Several rounds: the calls of a round do not always end close enough to each other
+            for (var round = 0; round < 12; round++) {
+                var path = NewCertificatePath();
 
-            var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-                Task.Run(() => UserRootCertificate.EnsureCreated(EmptyEnvironment, path, "box"))));
+                var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+                    Task.Run(() => UserRootCertificate.EnsureCreated(EmptyEnvironment, path, "box"))));
 
-            Assert.Single(results, r => r != null);
-            Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!));
+                Assert.Single(results, r => r != null);
+                Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!));
 
-            using var certificate = new X509Certificate2(path);
+                using var certificate = new X509Certificate2(path);
 
-            Assert.True(certificate.HasPrivateKey);
+                Assert.True(certificate.HasPrivateKey);
+            }
         }
 
         [Fact]
