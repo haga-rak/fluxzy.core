@@ -302,7 +302,8 @@ fluxzy start --tls-client-db clients.txt -r rule.yaml
 `fluxzy tls-client` shows fingerprints and writes these lines for you:
 
 ```bash
-# Point a client to https://127.0.0.1:44345 and get the line of its fingerprint in clients.txt
+# Point a client to https://localhost:44345 and get the line of its fingerprints in clients.txt: its JA4, and
+# its HTTP/2 fingerprint when it speaks HTTP/2. Use a host name: a client sends another JA4 to an IP address
 fluxzy tls-client listen --name "Checkout probe" --platform Linux --append clients.txt
 
 # The fingerprints of a capture, with the User-Agent headers sent with them
@@ -311,6 +312,8 @@ fluxzy tls-client scan capture.fxzy --suggest >> clients.txt   # named after the
 
 fluxzy tls-client list                                          # the clients shipped with fluxzy
 fluxzy tls-client lookup t13d1516h2_8daaf6152771_02713d6af862   # who sends this JA4
+fluxzy tls-client lookup t13d1516h2_8daaf6152771_d8a2da3f94cd --h2 "3:100;4:65536;2:0|1048510465|0|m,s,a,p"
+                                                                # and who sends it with this HTTP/2 fingerprint
 ```
 </details>
 
