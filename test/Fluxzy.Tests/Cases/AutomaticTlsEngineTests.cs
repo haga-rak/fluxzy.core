@@ -63,11 +63,15 @@ namespace Fluxzy.Tests.Cases
         public async Task An_Exchange_Without_Fingerprint_Stays_On_The_Os_Engine(
             HttpProtocols protocols, string expectedProtocol)
         {
-            var osEngineHello = await HelloOf(protocols, _ => { });
-            var bouncyCastleHello = await HelloOf(protocols, setting => setting.UseBouncyCastleSslEngine());
+            // The cipher suites and not the whole ClientHello: the engine of the operating system
+            // does not send the same extensions when it resumes a session.
+            var osEngineCiphers = (await HelloOf(protocols, _ => { })).Ciphers;
+
+            var bouncyCastleCiphers =
+                (await HelloOf(protocols, setting => setting.UseBouncyCastleSslEngine())).Ciphers;
 
             // Otherwise the test below could not tell the two engines apart.
-            Assert.NotEqual(osEngineHello, bouncyCastleHello);
+            Assert.NotEqual(osEngineCiphers, bouncyCastleCiphers);
 
             await using var setup = await UpstreamHelloSetup.Start(protocols, setting => setting
                 .AddAlterationRules(new ImpersonateAction(Profile), new PathFilter("/impersonated")));
@@ -78,8 +82,8 @@ namespace Fluxzy.Tests.Cases
             var after = await setup.Get("/plain");
 
             Assert.Equal(expectedProtocol, before.Protocol);
-            Assert.Equal(osEngineHello, before.Ja3);
-            Assert.Equal(osEngineHello, after.Ja3);
+            Assert.Equal(osEngineCiphers, before.Ciphers);
+            Assert.Equal(osEngineCiphers, after.Ciphers);
             Assert.Equal(CiphersOf(Profile), impersonated.Ciphers);
         }
 
@@ -87,7 +91,7 @@ namespace Fluxzy.Tests.Cases
         public async Task BouncyCastle_Asked_For_Every_Connection_Serves_Every_Connection()
         {
             var protocols = HttpProtocols.Http1AndHttp2;
-            var bouncyCastleHello = await HelloOf(protocols, setting => setting.UseBouncyCastleSslEngine());
+            var bouncyCastleHello = (await HelloOf(protocols, setting => setting.UseBouncyCastleSslEngine())).Ja3;
 
             await using var setup = await UpstreamHelloSetup.Start(protocols, setting => setting
                 .UseBouncyCastleSslEngine()
@@ -140,11 +144,11 @@ namespace Fluxzy.Tests.Cases
             Assert.Equal(CiphersOf(Profile), seen!.Ciphers);
         }
 
-        private static async Task<string> HelloOf(HttpProtocols protocols, Action<FluxzySetting> configure)
+        private static async Task<UpstreamSeen> HelloOf(HttpProtocols protocols, Action<FluxzySetting> configure)
         {
             await using var setup = await UpstreamHelloSetup.Start(protocols, configure);
 
-            return (await setup.Get("/")).Ja3;
+            return await setup.Get("/");
         }
 
         private static string CiphersOf(string profile)
