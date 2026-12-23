@@ -15,7 +15,7 @@ namespace Fluxzy.Validators
     /// </summary>
     internal class UnsetEnvironmentVariableValidator : ISettingAnalyzer
     {
-        private const string EnvironmentPrefix = "env.";
+        private const string EnvironmentPrefix = RuleEnvironmentVariables.Prefix;
 
         public IEnumerable<ValidationResult> Validate(FluxzySetting setting)
         {
@@ -43,47 +43,12 @@ namespace Fluxzy.Validators
                 ruleList.Select(r => r.Action).OfType<SetVariableAction>().Select(a => a.Name),
                 StringComparer.Ordinal);
 
-            var parser = new RuleConfigParser();
-            var actionsByName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-
-            foreach (var rule in ruleList) {
-                string yaml;
-
-                try {
-                    // The YAML of a rule holds every text it is configured with, the ones of its filter included
-                    yaml = parser.GetYamlFromRule(rule);
-                }
-                catch (Exception) {
-                    // A rule built in code that has no YAML form is not the business of this check
-                    continue;
-                }
-
-                foreach (var variableName in VariableContext.GetVariableNames(yaml).Distinct()) {
-                    if (!variableName.StartsWith(EnvironmentPrefix, StringComparison.Ordinal)
-                        || variableName.Length == EnvironmentPrefix.Length)
-                        continue;
-
-                    if (namesSetByRules.Contains(variableName))
-                        continue;
-
-                    var name = variableName.Substring(EnvironmentPrefix.Length);
-
-                    if (knownNames.Contains(name))
-                        continue;
-
-                    if (!actionsByName.TryGetValue(name, out var actions))
-                        actionsByName[name] = actions = new List<string>();
-
-                    var actionName = rule.Action.GetType().Name;
-
-                    if (!actions.Contains(actionName))
-                        actions.Add(actionName);
-                }
-            }
-
             var messages = new List<string>();
 
-            foreach (var (name, actions) in actionsByName) {
+            foreach (var (name, actions) in RuleEnvironmentVariables.ReadBy(ruleList)) {
+                if (knownNames.Contains(name) || namesSetByRules.Contains(EnvironmentPrefix + name))
+                    continue;
+
                 var message =
                     $"The environment variable `{name}` is not set: `${{{EnvironmentPrefix}{name}}}` is replaced by " +
                     $"an empty text (rule with {string.Join(", ", actions)})";

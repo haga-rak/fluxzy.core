@@ -12,6 +12,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Fluxzy.Rules;
 
 namespace Fluxzy.Cli.Commands
 {
@@ -122,15 +123,26 @@ namespace Fluxzy.Cli.Commands
             command.AddOption(StartCommandOptions.CreateTimeoutOption());
             command.AddOption(StartCommandOptions.CreateIdleTimeoutOption());
 
-            command.SetHandler(context => Run(context, commandArgument, cancellationToken));
+            var hideRuleEnvironmentOption = new Option<bool>(
+                "--hide-rule-env",
+                "Remove from the environment of the command the variables that the rules read with " +
+                "`${env.NAME}`. fluxzy still reads them: a secret that a rule adds to the requests is not " +
+                "handed to the command as well");
+
+            command.AddOption(hideRuleEnvironmentOption);
+
+            command.SetHandler(context => Run(context, commandArgument, hideRuleEnvironmentOption,
+                cancellationToken));
 
             return command;
         }
 
         private async Task Run(
-            InvocationContext context, Argument<string[]> commandArgument, CancellationToken processToken)
+            InvocationContext context, Argument<string[]> commandArgument, Option<bool> hideRuleEnvironmentOption,
+            CancellationToken processToken)
         {
             var commandLine = context.ParseResult.GetValueForArgument(commandArgument);
+            var hideRuleEnvironment = context.ParseResult.GetValueForOption(hideRuleEnvironmentOption);
             var credential = context.Value<NetworkCredential?>("proxy-auth-basic");
 
             int? commandExitCode = null;
@@ -140,7 +152,8 @@ namespace Fluxzy.Cli.Commands
                 // belong to the command
                 StatusOutput = StatusOutput.None,
                 Body = async (session, token) => {
-                    commandExitCode = await RunCommand(commandLine, session, credential, token);
+                    commandExitCode = await RunCommand(commandLine, session, credential, hideRuleEnvironment,
+                        token);
                 }
             };
 
@@ -159,7 +172,8 @@ namespace Fluxzy.Cli.Commands
         }
 
         private static async Task<int> RunCommand(
-            string[] commandLine, CaptureSession session, NetworkCredential? credential, CancellationToken token)
+            string[] commandLine, CaptureSession session, NetworkCredential? credential, bool hideRuleEnvironment,
+            CancellationToken token)
         {
             using var certificateAuthority =
                 ExportedCertificateAuthority.Create(session.Setting, session.InstanceIdentifier);
@@ -180,6 +194,12 @@ namespace Fluxzy.Cli.Commands
                 }
                 else {
                     startInfo.Environment[name] = value;
+                }
+            }
+
+            if (hideRuleEnvironment) {
+                foreach (var name in GetRuleEnvironmentVariables(session.Setting, startInfo.Environment.Keys)) {
+                    startInfo.Environment.Remove(name);
                 }
             }
 
@@ -222,6 +242,18 @@ namespace Fluxzy.Cli.Commands
             }
 
             return process.ExitCode;
+        }
+
+        /// <summary>
+        /// The variables of an environment that the rules of a setting read with ${env.NAME}. The name of
+        /// a variable has to match with its case, as it does when a rule runs.
+        /// </summary>
+        internal static IReadOnlyList<string> GetRuleEnvironmentVariables(
+            FluxzySetting setting, IEnumerable<string> environmentNames)
+        {
+            var readByRules = RuleEnvironmentVariables.ReadBy(setting.AlterationRules);
+
+            return environmentNames.Where(name => readByRules.ContainsKey(name)).ToList();
         }
 
         /// <summary>
