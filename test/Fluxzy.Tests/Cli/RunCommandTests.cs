@@ -171,6 +171,7 @@ namespace Fluxzy.Tests.Cli
             Assert.Null(variables["NO_PROXY"]);
             Assert.Equal(certificateAuthority.BundlePath, variables["SSL_CERT_FILE"]);
             Assert.Equal(certificateAuthority.CertificatePath, variables["NODE_EXTRA_CA_CERTS"]);
+            Assert.Equal("1", variables["NODE_USE_ENV_PROXY"]);
 
             var authority = File.ReadAllText(certificateAuthority.CertificatePath).Trim();
             var bundle = File.ReadAllText(certificateAuthority.BundlePath).Trim();
