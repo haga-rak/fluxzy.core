@@ -202,6 +202,27 @@ namespace Fluxzy.Tests.Cli
         }
 
         [Fact]
+        public async Task Validate_Reports_An_Environment_Variable_That_Is_Not_Set_As_Warning()
+        {
+            var (exitCode, standardOutput, _) = await Rule("""
+                                                           rules:
+                                                           - filter:
+                                                               typeKind: AnyFilter
+                                                             action:
+                                                               typeKind: AddAuthorizationBearerAction
+                                                               token: ${env.FLUXZY_TEST_UNSET_VARIABLE}
+                                                           """, "validate", "-");
+
+            Assert.Equal(0, exitCode);
+
+            Assert.Contains(
+                "warning: The environment variable `FLUXZY_TEST_UNSET_VARIABLE` is not set: " +
+                "`${env.FLUXZY_TEST_UNSET_VARIABLE}` is replaced by an empty text", standardOutput);
+
+            Assert.Contains("Valid, 1 rule(s)", standardOutput);
+        }
+
+        [Fact]
         public async Task Validate_Missing_File_Fails()
         {
             var (exitCode, _, _) = await Rule(null, "validate", Path.Combine(_directory.FullName, "none.yaml"));

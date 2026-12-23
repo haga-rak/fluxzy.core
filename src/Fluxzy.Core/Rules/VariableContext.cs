@@ -35,6 +35,16 @@ namespace Fluxzy.Rules
         /// </summary>
         public SessionStore SessionStore => _sessionStore ??= new SessionStore();
 
+        /// <summary>
+        ///     The names of the variables that a text refers to: <c>env.HOME</c> for <c>${env.HOME}</c>
+        /// </summary>
+        internal static IEnumerable<string> GetVariableNames(string str)
+        {
+            foreach (Match match in RegexVariable.Matches(str)) {
+                yield return match.Groups["variableName"].Value;
+            }
+        }
+
         public bool TryGet(string key, out string? value)
         {
             lock (_userSetVariables) {
