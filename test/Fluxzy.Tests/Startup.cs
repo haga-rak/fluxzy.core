@@ -24,6 +24,9 @@ namespace Fluxzy.Tests
         public Startup(IMessageSink messageSink)
             : base(messageSink)
         {
+            // Before the "appdata" override and before anything reads the default root CA
+            TestRootCertificate.Setup();
+
             Environment.SetEnvironmentVariable("appdata", "test-appdata");
 
             foreach (var fileSystemInfo in new DirectoryInfo(".").EnumerateFileSystemInfos().ToList()) {
@@ -89,10 +92,8 @@ namespace Fluxzy.Tests
 
         private void InstallCertificate()
         {
-            DefaultCertificateAuthorityManager authorityManager = new();
-
-            authorityManager.CheckAndInstallCertificate(FluxzySetting.CreateDefault(IPAddress.Loopback, 4444)
-                                                                     .CaCertificate.GetX509Certificate());
+            TestRootCertificate.Trust(FluxzySetting.CreateDefault(IPAddress.Loopback, 4444)
+                                                   .CaCertificate.GetX509Certificate());
         }
 
         public new void Dispose()

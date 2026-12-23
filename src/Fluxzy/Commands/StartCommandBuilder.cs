@@ -28,6 +28,8 @@ namespace Fluxzy.Cli.Commands
 {
     public class StartCommandBuilder
     {
+        private readonly CertificateAuthorityManager _certificateAuthorityManager;
+        private readonly EnvironmentProvider _environmentProvider;
         private readonly string _instanceIdentifier;
 
         public readonly List<DirectoryPackager> Packagers = new() {
@@ -42,8 +44,17 @@ namespace Fluxzy.Cli.Commands
         /// </summary>
         /// <param name="instanceIdentifier"></param>
         public StartCommandBuilder(string instanceIdentifier)
+            : this(instanceIdentifier, null, null)
+        {
+        }
+
+        internal StartCommandBuilder(
+            string instanceIdentifier, EnvironmentProvider? environmentProvider,
+            CertificateAuthorityManager? certificateAuthorityManager)
         {
             _instanceIdentifier = instanceIdentifier;
+            _environmentProvider = environmentProvider ?? new SystemEnvironmentProvider();
+            _certificateAuthorityManager = certificateAuthorityManager ?? new DefaultCertificateAuthorityManager();
         }
 
         private DirectoryInfo TempDumpDirectory {
@@ -421,6 +432,13 @@ namespace Fluxzy.Cli.Commands
                 foreach (var dir in protoDirectories) {
                     proxyStartUpSetting.AddProtoDirectory(dir);
                 }
+            }
+
+            var trustWarning = EmbeddedCertificateTrustWarning.GetMessage(
+                _environmentProvider, _certificateAuthorityManager);
+
+            if (trustWarning != null) {
+                diagnostic.WriteLine(trustWarning);
             }
 
             var certificateProvider = new CertificateProvider(proxyStartUpSetting.CaCertificate,

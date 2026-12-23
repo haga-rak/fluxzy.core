@@ -41,7 +41,7 @@ namespace Fluxzy.Cli.Commands
 
         private static Command BuildExportCommand()
         {
-            var exportCommand = new Command("export", "Export the default embedded certificate used by fluxzy");
+            var exportCommand = new Command("export", "Export the default root CA used by fluxzy");
 
             var argumentFileInfo = new Argument<FileInfo>(
                 "output-file",
@@ -114,7 +114,7 @@ namespace Fluxzy.Cli.Commands
 
         private static Command BuildCheckCommand()
         {
-            var exportCommand = new Command("check", "Check if the provided certificate (or embedded if omit) is " +
+            var exportCommand = new Command("check", "Check if the provided certificate (or the default root CA if omitted) is " +
                                                      "trusted");
 
             var argumentFileInfo = new Argument<FileInfo?>(
@@ -124,7 +124,7 @@ namespace Fluxzy.Cli.Commands
                 Arity = ArgumentArity.ZeroOrOne
             };
 
-            argumentFileInfo.SetDefaultValue("Embedded certificate");
+            argumentFileInfo.SetDefaultValue("Default root CA");
 
             var jsonOption = CreateJsonOption();
 
@@ -400,7 +400,8 @@ namespace Fluxzy.Cli.Commands
         private static Command BuildDefaultCommand(EnvironmentProvider environmentProvider)
         {
             var setDefaultCommand = new Command("default",
-                "Get or set the default root CA for the current user. Environment variable FLUXZY_ROOT_CERTIFICATE overrides this setting.");
+                "Get or set the default root CA for the current user. A root CA unique to the user is created on first run. " +
+                "Environment variable FLUXZY_ROOT_CERTIFICATE overrides this setting.");
 
             var argumentFileInfo = new Argument<string?>(
                 "pkcs12-certificate",

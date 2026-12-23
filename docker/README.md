@@ -29,6 +29,10 @@ Here are these environment variables:
 | `FLUXZY_CUSTOM_CA_PATH` | Custom CA cert path | Not defined |
 | `FLUXZY_CUSTOM_CA_PASSWORD` | Custom CA cert password | Not defined |
 
+### Root CA
+
+Unless `FLUXZY_CUSTOM_CA_PATH` is defined, fluxzy creates its own root CA when the container first starts, so a new container means a new root CA. Mount a PKCS#12 file and set `FLUXZY_CUSTOM_CA_PATH` to keep the same root CA across containers.
+
 
 ## Github repository 
 

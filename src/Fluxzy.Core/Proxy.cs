@@ -192,8 +192,12 @@ namespace Fluxzy
                     dnsSolver1, clientHelloCollector, clientH2FingerprintCollector),
                 poolBuilder);
 
-            if (!StartupSetting.AlterationRules.Any(t => t.Action is SkipSslTunnelingAction &&
-                                                         t.Filter is AnyFilter)
+            if (EmbeddedCertificateWarning.ShouldWarn(StartupSetting, FluxzySecurityParams.Current,
+                    new SystemEnvironmentProvider())) {
+                EmbeddedCertificateWarning.EmitOnce(_logger, Console.Error, StartupSetting.AutoInstallCertificate);
+            }
+
+            if (EmbeddedCertificateWarning.Decrypts(StartupSetting)
                 && StartupSetting.AutoInstallCertificate) {
                 certificateAuthorityManager.CheckAndInstallCertificate(
                     startupSetting.CaCertificate.GetX509Certificate());

@@ -35,6 +35,13 @@ namespace Fluxzy.Certificates
 
         public X509Certificate2 BuiltinCertificate { get; }
 
+        public bool IsEmbedded { get; private set; }
+
+        public static X509Certificate2 LoadEmbeddedCertificate()
+        {
+            return new X509Certificate2(FileStore.Fluxzy, "youshallnotpass");
+        }
+
         private X509Certificate2 GetDefaultCertificate()
         {
             var certificatePath = _environmentProvider.GetEnvironmentVariable("FLUXZY_ROOT_CERTIFICATE");
@@ -65,7 +72,9 @@ namespace Fluxzy.Certificates
                 return new X509Certificate2(certificatePath, certificatePassword);
             }
 
-            return new X509Certificate2(FileStore.Fluxzy, "youshallnotpass");
+            IsEmbedded = true;
+
+            return LoadEmbeddedCertificate();
         }
 
         public static void SetDefaultCertificateForUser(
@@ -81,6 +90,10 @@ namespace Fluxzy.Certificates
             }
 
             File.WriteAllBytes(certificateFileInfo.FullName, certificateContent);
+
+            if (!OperatingSystem.IsWindows()) {
+                File.SetUnixFileMode(certificateFileInfo.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
         }
     }
 }

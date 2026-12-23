@@ -58,6 +58,10 @@ namespace Fluxzy.Certificates
         /// <returns></returns>
         public virtual ValueTask<bool> InstallDefaultCertificate()
         {
+            if (FluxzySecurityParams.Current.IsEmbedded) {
+                EmbeddedCertificateWarning.EmitOnce(null, System.Console.Error, true);
+            }
+
             return InstallCertificate(FluxzySecurityParams.Current.BuiltinCertificate);
         }
 
