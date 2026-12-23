@@ -1,16 +1,21 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Cli;
 using Fluxzy.Cli.Commands;
 using Fluxzy.Cli.Commands.TlsClients;
+using Fluxzy.Clients.H2;
 using Fluxzy.Clients.Ssl;
 using Fluxzy.Clients.Ssl.BouncyCastle;
 using Fluxzy.Clients.Ssl.Mirror;
@@ -134,6 +139,64 @@ namespace Fluxzy.Tests.Cli
             Assert.True(Ja4Syntax.IsValid(entry.GetProperty("ja4").GetString()));
         }
 
+        [Fact]
+        public async Task List_Prints_The_Http2_Fingerprint_Of_A_Client_Seen_With_One()
+        {
+            var ja4 = TlsClientCommand.Capture("chrome").Ja4;
+
+            var lines =
+                $"{ja4};Checkout probe;Linux;3;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p\n" +
+                $"{ja4};Other probe\n";
+
+            var file = WriteFile("clients.txt", lines);
+
+            var (_, output, _) = await TlsClientCommand.Run(
+                "list", "--tls-client-db", file, "--no-builtin-tls-clients");
+
+            var (_, json, _) = await TlsClientCommand.Run(
+                "list", "--tls-client-db", file, "--no-builtin-tls-clients", "--json");
+
+            // The output is the file
+            Assert.Equal(lines, output);
+
+            var entries = JsonDocument.Parse(json).RootElement.EnumerateArray().ToList();
+
+            Assert.Equal(2, entries.Count);
+
+            // As the filter and a capture give it
+            Assert.Equal(
+                "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p",
+                entries[0].GetProperty("h2Fingerprint").GetString());
+
+            Assert.False(entries[1].TryGetProperty("h2Fingerprint", out _));
+        }
+
+        [Fact]
+        public async Task List_Search_Finds_A_Client_On_Its_Http2_Fingerprint()
+        {
+            var (_, output, _) = await TlsClientCommand.Run("list", "--search", "|m,s,a,p");
+
+            var entries = TlsClientDatabase.Parse(output).Entries;
+
+            Assert.Contains(entries, e => e.Name == "curl");
+            Assert.All(entries, e => Assert.EndsWith("|m,s,a,p", e.H2Fingerprint));
+        }
+
+        [Fact]
+        public async Task A_File_With_An_Http2_Fingerprint_As_Other_Tools_Print_It_Is_Rejected_With_How_To_Write_It()
+        {
+            var ja4 = TlsClientCommand.Capture("chrome").Ja4;
+
+            var file = WriteFile(
+                "clients.txt", $"{ja4};Checkout probe;Linux;3;1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p\n");
+
+            var (exitCode, _, error) = await TlsClientCommand.Run("list", "--tls-client-db", file);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Line 1", error);
+            Assert.Contains("separated by `,`", error);
+        }
+
         [Theory]
         [InlineData("list", "--no-builtin-tls-clients")]
         [InlineData("lookup", "t13d1516h2_8daaf6152771_02713d6af862", "--no-builtin-tls-clients")]
@@ -191,6 +254,95 @@ namespace Fluxzy.Tests.Cli
                 "TLS 1.2 over TCP, no server name, 2 cipher suite(s), 3 extension(s), ALPN http/1.1",
                 "(unknown)"
             }, TlsClientCommand.Lines(output));
+        }
+
+        [Fact]
+        public async Task Lookup_With_The_Http2_Fingerprint_Names_The_Client_Known_To_Send_Both()
+        {
+            const string ja4 = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
+
+            // With the setting Chrome 139 draws for each connection, which is not compared
+            var (exitCode, output, _) = await TlsClientCommand.Run(
+                "lookup", ja4, "--h2", "1:65536;2:0;4:6291456;6:262144;6794:1827553265|15663105|0|m,a,s,p");
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("Chrome Windows 139", TlsClientCommand.Lines(output).Skip(2));
+        }
+
+        [Fact]
+        public async Task Lookup_With_Another_Http2_Fingerprint_Than_The_Known_Client_Exits_With_1()
+        {
+            const string ja4 = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
+            const string curl = "3:100;4:65536;2:0|1048510465|0|m,s,a,p";
+
+            var (exitCode, output, error) = await TlsClientCommand.Run("lookup", ja4, "--h2", curl);
+
+            Assert.Equal(1, exitCode);
+            Assert.Equal(string.Empty, error);
+
+            var lines = TlsClientCommand.Lines(output).Skip(2).ToList();
+
+            Assert.Equal("(unknown)", lines[0]);
+
+            Assert.Contains(
+                "Chrome Windows 139 sends this JA4 with another HTTP/2 fingerprint: " +
+                "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p", lines.Skip(1));
+
+            var (jsonExitCode, json, _) = await TlsClientCommand.Run("lookup", ja4, "--h2", curl, "--json");
+
+            var root = JsonDocument.Parse(json).RootElement;
+
+            Assert.Equal(1, jsonExitCode);
+            Assert.Equal(curl, root.GetProperty("h2Fingerprint").GetString());
+            Assert.Equal(0, root.GetProperty("clients").GetArrayLength());
+
+            var tlsOnly = root.GetProperty("tlsOnlyClients").EnumerateArray()
+                              .First(c => c.GetProperty("version").GetString() == "139");
+
+            Assert.Equal("Chrome", tlsOnly.GetProperty("name").GetString());
+
+            Assert.Equal(
+                "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p",
+                tlsOnly.GetProperty("h2Fingerprint").GetString());
+        }
+
+        [Fact]
+        public async Task Lookup_With_An_Http2_Fingerprint_Still_Names_A_Client_Known_On_Its_Ja4_Alone()
+        {
+            // Chrome 131 on Windows has no HTTP/2 fingerprint in the database of fluxzy
+            var (exitCode, output, _) = await TlsClientCommand.Run(
+                "lookup", "t13d1516h2_8daaf6152771_02713d6af862", "--h2", "3:100;4:65536;2:0|1048510465|0|m,s,a,p",
+                "--json");
+
+            var root = JsonDocument.Parse(output).RootElement;
+
+            Assert.Equal(0, exitCode);
+            Assert.True(root.GetProperty("clients").GetArrayLength() >= 3);
+            Assert.Equal(0, root.GetProperty("tlsOnlyClients").GetArrayLength());
+        }
+
+        [Fact]
+        public async Task Lookup_Without_Http2_Fingerprint_Says_Nothing_Of_It()
+        {
+            var (_, output, _) = await TlsClientCommand.Run(
+                "lookup", "t13d1516h2_8daaf6152771_d8a2da3f94cd", "--json");
+
+            var root = JsonDocument.Parse(output).RootElement;
+
+            Assert.False(root.TryGetProperty("h2Fingerprint", out _));
+            Assert.False(root.TryGetProperty("tlsOnlyClients", out _));
+            Assert.NotEqual(0, root.GetProperty("clients").GetArrayLength());
+        }
+
+        [Fact]
+        public async Task Lookup_Of_What_Is_Not_An_Http2_Fingerprint_Exits_With_2()
+        {
+            var (exitCode, output, error) = await TlsClientCommand.Run(
+                "lookup", "t13d1516h2_8daaf6152771_d8a2da3f94cd", "--h2", "chromium");
+
+            Assert.Equal(2, exitCode);
+            Assert.Equal(string.Empty, output);
+            Assert.Contains("`chromium` is not an HTTP/2 fingerprint", error);
         }
 
         [Fact]
@@ -440,6 +592,24 @@ namespace Fluxzy.Tests.Cli
         }
 
         [Fact]
+        public void Suggest_Does_Not_Give_Again_A_Client_Known_With_Its_Http2_Fingerprint()
+        {
+            var known = TlsClientDatabase.Parse(
+                $"{ChromeJa4};Chrome;Windows;131;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p");
+
+            var userAgents = new[] {
+                new ScannedUserAgent(TlsClientCommand.ChromeUserAgent, 2),
+                new ScannedUserAgent(TlsClientCommand.EdgeUserAgent, 1)
+            };
+
+            var suggestions = TlsClientScan.Suggest(new[] {
+                new ScannedFingerprint(ChromeJa4, 3, known.Find(ChromeJa4), userAgents)
+            });
+
+            Assert.Equal(new TlsClientEntry(ChromeJa4, "Edge", "Windows", "131"), Assert.Single(suggestions).Entry);
+        }
+
+        [Fact]
         public async Task Scan_Suggest_Of_Unknown_Fingerprints_As_Json()
         {
             var (_, output, _) = await Scan("--suggest", "--unknown", "--json");
@@ -530,10 +700,16 @@ namespace Fluxzy.Tests.Cli
                 return _exit.WaitAsync(TimeSpan.FromSeconds(20));
             }
 
-            public async Task<ShapedResponse> Get(string captureName, string? userAgent = null)
+            /// <summary>
+            ///     A request of a client that sends the ClientHello of a capture. When it offers
+            ///     HTTP/2, the request is sent over it, with the HTTP/2 fingerprint of Chromium
+            ///     unless another one is given.
+            /// </summary>
+            public async Task<ShapedResponse> Get(
+                string captureName, string? userAgent = null, H2Fingerprint? h2Fingerprint = null)
             {
                 var response = await TlsShapedClient.GetDirect(
-                    EndPoint, "localhost", "/", TlsClientCommand.ClientOf(captureName), userAgent);
+                    EndPoint, "localhost", "/", TlsClientCommand.ClientOf(captureName), userAgent, h2Fingerprint);
 
                 Assert.True(response.StatusCode == 200, response.Body);
 
@@ -544,12 +720,17 @@ namespace Fluxzy.Tests.Cli
             ///     A client that sends its ClientHello and goes away, as one that does not
             ///     trust the certificate it gets.
             /// </summary>
-            public async Task SendClientHelloOnly(string captureName)
+            public Task SendClientHelloOnly(string captureName)
+            {
+                return SendClientHelloOnly(ClientHelloCapturesTests.ReadCapture(captureName));
+            }
+
+            public async Task SendClientHelloOnly(byte[] records)
             {
                 using var client = new TcpClient();
 
                 await client.ConnectAsync(EndPoint.Address, EndPoint.Port);
-                await client.GetStream().WriteAsync(ClientHelloCapturesTests.ReadCapture(captureName));
+                await client.GetStream().WriteAsync(records);
 
                 // The answer of the server starts to come
                 await client.GetStream().ReadAsync(new byte[1]);
@@ -565,11 +746,32 @@ namespace Fluxzy.Tests.Cli
             }
         }
 
+        private const string ChromiumH2 = "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p";
+        private const string FirefoxH2 = "1:65536;2:0;4:131072;5:16384|12517377|0|m,p,a,s";
+        private const string CurlH2 = "3:100;4:65536;2:0|1048510465|0|m,s,a,p";
+
+        /// <summary>
+        ///     The time after which a connection that ended without a request is printed.
+        /// </summary>
+        private static Task UntilARequestlessClientIsPrinted()
+        {
+            return Task.Delay(TimeSpan.FromSeconds(1.5));
+        }
+
+        private static string Labels(string ja4, string? h2Fingerprint = null)
+        {
+            return string.Join(", ", TlsClientDatabase.BuiltIn.Find(ja4, h2Fingerprint).Select(e => e.Label));
+        }
+
         [Fact]
         public async Task Listen_Prints_Each_Fingerprint_Once_And_Answers_With_It()
         {
             var chrome = TlsClientCommand.Capture("chrome");
-            var known = string.Join(", ", TlsClientDatabase.BuiltIn.Find(chrome.Ja4).Select(e => e.Label));
+
+            // The client offers HTTP/2, which is picked: it is known on both of its fingerprints
+            var known = Labels(chrome.Ja4, ChromiumH2);
+
+            Assert.NotEqual(string.Empty, known);
 
             await using var listener = await Listener.Start("--count", "2");
 
@@ -581,16 +783,378 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal(0, await listener.WaitForExit());
 
             Assert.Equal(
-                $"ja4: {chrome.Ja4}\nja3: {chrome.Ja3}\nja3 hash: {chrome.Ja3Hash}\nknown as: {known}\n", first.Body);
+                $"ja4: {chrome.Ja4}\nja3: {chrome.Ja3}\nja3 hash: {chrome.Ja3Hash}\nh2: {ChromiumH2}\n" +
+                $"known as: {known}\n", first.Body);
 
             Assert.StartsWith("text/plain", first.Headers["Content-Type"]);
 
             Assert.Equal(new[] {
-                $"{chrome.Ja4}  {known}  {TlsClientCommand.ChromeUserAgent}",
+                $"{chrome.Ja4}  {ChromiumH2}  {known}  {TlsClientCommand.ChromeUserAgent}",
                 $"{TlsClientCommand.Capture("node-tls").Ja4}  " +
                 string.Join(", ", TlsClientDatabase.BuiltIn.Find(TlsClientCommand.Capture("node-tls").Ja4)
                                                    .Select(e => e.Label))
             }, TlsClientCommand.Lines(listener.Output));
+        }
+
+        [Fact]
+        public async Task Listen_Answers_A_Client_Without_Http2_Over_Http11_And_Prints_No_Http2_Fingerprint()
+        {
+            var node = TlsClientCommand.Capture("node-tls");
+
+            await using var listener = await Listener.Start("--count", "1");
+
+            var response = await listener.Get("node-tls", "node");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(
+                $"ja4: {node.Ja4}\nja3: {node.Ja3}\nja3 hash: {node.Ja3Hash}\nknown as: {Labels(node.Ja4)}\n",
+                response.Body);
+
+            Assert.Equal($"{node.Ja4}  {Labels(node.Ja4)}  node\n", listener.Output);
+        }
+
+        [Fact]
+        public async Task Listen_Does_Not_Name_A_Client_That_Has_The_Tls_Fingerprint_Of_Another_And_Not_Its_Http2_One()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            var notKnown = $"(unknown), the TLS fingerprint of {Labels(chrome.Ja4)} with another HTTP/2 fingerprint";
+
+            await using var listener = await Listener.Start("--count", "1");
+
+            var response = await listener.Get("chrome", "probe", H2Fingerprint.Parse(CurlH2));
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(
+                $"ja4: {chrome.Ja4}\nja3: {chrome.Ja3}\nja3 hash: {chrome.Ja3Hash}\nh2: {CurlH2}\n" +
+                $"known as: {notKnown}\n", response.Body);
+
+            Assert.Equal($"{chrome.Ja4}  {CurlH2}  {notKnown}  probe\n", listener.Output);
+        }
+
+        [Fact]
+        public async Task Listen_Prints_A_Client_Again_When_It_Shows_Its_Http2_Fingerprint()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            await using var listener = await Listener.Start("--count", "3");
+
+            // It does not trust the certificate, then it does
+            await listener.SendClientHelloOnly("chrome");
+            await UntilARequestlessClientIsPrinted();
+            await listener.Get("chrome");
+
+            // Nothing new
+            await listener.Get("chrome");
+            await listener.SendClientHelloOnly("chrome");
+
+            await listener.Get("chrome", null, H2Fingerprint.Parse(FirefoxH2));
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(new[] {
+                $"{chrome.Ja4}  {Labels(chrome.Ja4)}",
+                $"{chrome.Ja4}  {ChromiumH2}  {Labels(chrome.Ja4, ChromiumH2)}",
+                $"{chrome.Ja4}  {FirefoxH2}  (unknown), the TLS fingerprint of {Labels(chrome.Ja4)} " +
+                "with another HTTP/2 fingerprint"
+            }, TlsClientCommand.Lines(listener.Output));
+        }
+
+        [Fact]
+        public async Task Listen_Does_Not_Print_A_Connection_That_Resumes_A_Tls_Session()
+        {
+            var extensions = new[] {
+                ClientHelloBytes.ServerName("localhost"),
+                ClientHelloBytes.SupportedGroups(0x001d),
+                ClientHelloBytes.SignatureAlgorithms(0x0403),
+                ClientHelloBytes.SupportedVersions(0x0304),
+                ClientHelloBytes.KeyShare(1, (0x001d, 32))
+            };
+
+            // pre_shared_key: one identity with its age, then one binder
+            var preSharedKey = ClientHelloBytes.Extension(41, ClientHelloBytes.Concat(
+                ClientHelloBytes.Vector16(ClientHelloBytes.Concat(
+                    ClientHelloBytes.Vector16(new byte[32]), new byte[4])),
+                ClientHelloBytes.Vector16(ClientHelloBytes.Vector8(new byte[32]))));
+
+            var first = ClientHelloBytes.Record(ClientHelloBytes.Hello(extensions));
+            var resumed = ClientHelloBytes.Record(ClientHelloBytes.Hello(extensions.Append(preSharedKey).ToArray()));
+
+            var firstJa4 = ClientHelloCapturesTests.Fingerprint(first)!.Ja4;
+            var resumedJa4 = ClientHelloCapturesTests.Fingerprint(resumed)!.Ja4;
+
+            Assert.NotEqual(firstJa4, resumedJa4);
+
+            await using var listener = await Listener.Start("--count", "2");
+
+            await listener.SendClientHelloOnly(first);
+            await listener.SendClientHelloOnly(resumed);
+            await listener.SendClientHelloOnly(resumed);
+            await UntilARequestlessClientIsPrinted();
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            var lines = TlsClientCommand.Lines(listener.Output);
+
+            Assert.Equal(2, lines.Length);
+            Assert.StartsWith(firstJa4, lines[0]);
+            Assert.StartsWith(TlsClientCommand.Capture("node-tls").Ja4, lines[1]);
+
+            // Said once
+            Assert.Equal(2, listener.Error.Split($"{resumedJa4} is not printed").Length);
+        }
+
+        [Fact]
+        public async Task Listen_Says_Once_That_A_Client_Without_Server_Name_Has_Another_Ja4()
+        {
+            var hello = ClientHelloBytes.Record(ClientHelloBytes.Hello(
+                ClientHelloBytes.SupportedGroups(0x001d),
+                ClientHelloBytes.SignatureAlgorithms(0x0403),
+                ClientHelloBytes.SupportedVersions(0x0304),
+                ClientHelloBytes.KeyShare(1, (0x001d, 32))));
+
+            // Another JA4: the signature algorithms are part of it
+            var other = ClientHelloBytes.Record(ClientHelloBytes.Hello(
+                ClientHelloBytes.SupportedGroups(0x001d),
+                ClientHelloBytes.SignatureAlgorithms(0x0403, 0x0804),
+                ClientHelloBytes.SupportedVersions(0x0304),
+                ClientHelloBytes.KeyShare(1, (0x001d, 32))));
+
+            await using var listener = await Listener.Start("--count", "3");
+
+            await listener.SendClientHelloOnly(hello);
+            await listener.SendClientHelloOnly(other);
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+            Assert.Equal(3, TlsClientCommand.Lines(listener.Output).Length);
+
+            Assert.Equal(2, listener.Error.Split("sent no server name").Length);
+
+            // The one of the two that was printed first
+            Assert.Contains(
+                new[] { hello, other }.Select(h => ClientHelloCapturesTests.Fingerprint(h)!.Ja4 + " comes from"),
+                listener.Error.Contains);
+        }
+
+        [Fact]
+        public async Task Listen_Does_Not_Print_A_Connection_Left_Unused_By_A_Client_That_Sends_A_Request()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            await using var listener = await Listener.Start("--count", "2");
+
+            // A browser opens two connections and closes the one it does not use
+            await listener.SendClientHelloOnly("chrome");
+            await listener.Get("chrome");
+
+            await UntilARequestlessClientIsPrinted();
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(new[] {
+                $"{chrome.Ja4}  {ChromiumH2}  {Labels(chrome.Ja4, ChromiumH2)}",
+                $"{TlsClientCommand.Capture("node-tls").Ja4}  {Labels(TlsClientCommand.Capture("node-tls").Ja4)}"
+            }, TlsClientCommand.Lines(listener.Output));
+        }
+
+        [Fact]
+        public async Task Listen_Prints_Once_A_Client_That_Sends_Another_Grease_Setting_On_Each_Connection()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            // What Chrome for Testing 131 and 139 do
+            const string first = "1:65536;2:0;4:6291456;6:262144;6858:727942238|15663105|0|m,a,s,p";
+            const string second = "1:65536;2:0;4:6291456;6:262144;10986:2267656117|15663105|0|m,a,s,p";
+
+            await using var listener = await Listener.Start("--count", "2", "--json", "--name", "Checkout probe");
+
+            var page = await listener.Get("chrome", null, H2Fingerprint.Parse(first));
+
+            await listener.Get("chrome", null, H2Fingerprint.Parse(second));
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            var lines = TlsClientCommand.Lines(listener.Output);
+
+            Assert.Equal(2, lines.Length);
+
+            var client = JsonDocument.Parse(lines[0]).RootElement;
+
+            // As it was sent, then as a line of a file holds it
+            Assert.Equal(first, client.GetProperty("h2Fingerprint").GetString());
+
+            Assert.Equal(
+                $"{chrome.Ja4};Checkout probe;;;{ChromiumH2.Replace(';', ',')}",
+                client.GetProperty("entry").GetString());
+
+            Assert.Contains($"\nh2: {ChromiumH2}\n", page.Body);
+            Assert.Contains($"\nknown as: {Labels(chrome.Ja4, ChromiumH2)}\n", page.Body);
+        }
+
+        [Fact]
+        public async Task Listen_As_Json_Holds_What_The_Http2_Fingerprint_Text_Does_Not()
+        {
+            var chrome = TlsClientCommand.Capture("chrome");
+
+            await using var listener = await Listener.Start("--count", "2", "--json");
+
+            // Firefox: a priority of weight 42 in HEADERS and a first request on stream 3
+            await listener.Get("chrome", null, H2Fingerprint.Parse(FirefoxH2, new H2StreamPriority(42), 3));
+            await listener.Get("node-tls");
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            var lines = TlsClientCommand.Lines(listener.Output);
+            var client = JsonDocument.Parse(lines[0]).RootElement;
+
+            Assert.Equal(FirefoxH2, client.GetProperty("h2Fingerprint").GetString());
+            Assert.Equal(3, client.GetProperty("h2FirstStreamId").GetInt32());
+            Assert.Equal(42, client.GetProperty("h2HeadersPriority").GetProperty("weight").GetInt32());
+            Assert.Equal(0, client.GetProperty("h2HeadersPriority").GetProperty("streamDependency").GetInt32());
+            Assert.False(client.GetProperty("h2HeadersPriority").GetProperty("exclusive").GetBoolean());
+
+            // The JA4 is the one of Chrome, the HTTP/2 fingerprint is not
+            Assert.Equal(0, client.GetProperty("clients").GetArrayLength());
+            Assert.Equal("Chrome", client.GetProperty("tlsOnlyClients")[0].GetProperty("name").GetString());
+
+            // A client that did not speak HTTP/2
+            var node = JsonDocument.Parse(lines[1]).RootElement;
+
+            Assert.False(node.TryGetProperty("h2Fingerprint", out _));
+            Assert.False(node.TryGetProperty("h2HeadersPriority", out _));
+            Assert.False(node.TryGetProperty("h2FirstStreamId", out _));
+            Assert.False(node.TryGetProperty("tlsOnlyClients", out _));
+            Assert.Equal("Node.js", node.GetProperty("clients")[0].GetProperty("name").GetString());
+        }
+
+        [Fact]
+        public async Task Listen_Answers_The_Http2_Client_Of_Dotnet()
+        {
+            await using var listener = await Listener.Start("--count", "1", "--json");
+
+            // Without resumption: this process holds sessions opened with other servers named
+            // localhost, and a connection that offers to resume one is not printed
+            using var handler = new SocketsHttpHandler {
+                SslOptions = {
+                    RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                    AllowTlsResume = false
+                }
+            };
+
+            using var httpClient = new HttpClient(handler) {
+                DefaultRequestVersion = HttpVersion.Version20,
+                DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact
+            };
+
+            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("probe/1.0");
+
+            using var response = await httpClient.GetAsync($"https://localhost:{listener.EndPoint.Port}/");
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            Assert.Equal(0, await listener.WaitForExit());
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(HttpVersion.Version20, response.Version);
+            Assert.Equal("text/plain", response.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(body.Length, response.Content.Headers.ContentLength);
+
+            var client = JsonDocument.Parse(Assert.Single(TlsClientCommand.Lines(listener.Output))).RootElement;
+            var h2Fingerprint = client.GetProperty("h2Fingerprint").GetString();
+
+            Assert.True(H2Fingerprint.TryParse(h2Fingerprint, out _), h2Fingerprint);
+            Assert.Equal("probe/1.0", client.GetProperty("userAgent").GetString());
+            Assert.Contains($"\nh2: {h2Fingerprint}\n", body);
+        }
+
+        [Fact]
+        public async Task Listen_Prints_A_Client_That_Picks_Http2_And_Does_Not_Speak_It_Without_Http2_Fingerprint()
+        {
+            await using var listener = await Listener.Start("--count", "1", "--json");
+
+            using (var client = new TcpClient()) {
+                await client.ConnectAsync(listener.EndPoint.Address, listener.EndPoint.Port);
+
+                await using var stream = new SslStream(client.GetStream());
+
+                await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
+                    TargetHost = "localhost",
+                    ApplicationProtocols = new List<SslApplicationProtocol> { SslApplicationProtocol.Http2 },
+                    RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                    AllowTlsResume = false
+                });
+
+                Assert.Equal(SslApplicationProtocol.Http2, stream.NegotiatedApplicationProtocol);
+
+                await stream.WriteAsync("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"u8.ToArray());
+                await stream.FlushAsync();
+
+                Assert.Equal(0, await listener.WaitForExit());
+            }
+
+            var printed = JsonDocument.Parse(Assert.Single(TlsClientCommand.Lines(listener.Output))).RootElement;
+
+            Assert.Equal("h2", printed.GetProperty("alpn")[0].GetString());
+            Assert.False(printed.TryGetProperty("h2Fingerprint", out _));
+            Assert.False(printed.TryGetProperty("userAgent", out _));
+        }
+
+        [Fact]
+        public async Task Listen_Answers_A_Client_That_Goes_On_Sending_After_Its_Request()
+        {
+            await using var listener = await Listener.Start("--count", "1");
+
+            using var client = new TcpClient();
+
+            await client.ConnectAsync(listener.EndPoint.Address, listener.EndPoint.Port);
+
+            await using var stream = new SslStream(client.GetStream());
+
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
+                TargetHost = "localhost",
+                ApplicationProtocols = new List<SslApplicationProtocol> { SslApplicationProtocol.Http2 },
+                RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                AllowTlsResume = false
+            });
+
+            static byte[] Frame(H2FrameType type, HeaderFlags flags, int streamIdentifier, params byte[] body)
+            {
+                var frame = new byte[9 + body.Length];
+
+                new H2Frame(body.Length, type, flags, streamIdentifier).Write(frame);
+                body.CopyTo(frame, 9);
+
+                return frame;
+            }
+
+            // :method GET, :scheme https, :authority h and :path /, as entries of the static table
+            // of HPACK and one literal. Then frames that the listener has no reason to read: a
+            // connection closed with them unread is reset, and the answer is lost with it.
+            var sent = H2ShapedClient.BuildFirstFlight(H2Fingerprint.Parse(CurlH2))
+                                     .Concat(Frame(H2FrameType.Headers, HeaderFlags.EndHeaders | HeaderFlags.EndStream, 1,
+                                         0x82, 0x87, 0x01, 0x01, (byte) 'h', 0x84))
+                                     .Concat(Enumerable.Repeat(Frame(H2FrameType.Ping, HeaderFlags.None, 0, new byte[8]), 64)
+                                                       .SelectMany(f => f))
+                                     .ToArray();
+
+            await stream.WriteAsync(sent);
+            await stream.FlushAsync();
+
+            // The answer is written and the connection would be closed by now
+            await Task.Delay(500);
+
+            using var received = new MemoryStream();
+
+            await stream.CopyToAsync(received).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Contains($"\nh2: {CurlH2}\n", Encoding.UTF8.GetString(received.ToArray()));
+            Assert.Equal(0, await listener.WaitForExit());
         }
 
         [Theory]
@@ -653,6 +1217,13 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal("h2", client.GetProperty("alpn")[0].GetString());
             Assert.Equal("Chrome", client.GetProperty("clients")[0].GetProperty("name").GetString());
             Assert.False(client.TryGetProperty("entry", out _));
+
+            // What the test client sends over HTTP/2: the first frames of Chromium
+            Assert.Equal(ChromiumH2, client.GetProperty("h2Fingerprint").GetString());
+            Assert.Equal(1, client.GetProperty("h2FirstStreamId").GetInt32());
+            Assert.Equal(256, client.GetProperty("h2HeadersPriority").GetProperty("weight").GetInt32());
+            Assert.True(client.GetProperty("h2HeadersPriority").GetProperty("exclusive").GetBoolean());
+            Assert.Equal(0, client.GetProperty("tlsOnlyClients").GetArrayLength());
         }
 
         [Fact]
@@ -696,6 +1267,89 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal(
                 new[] { "Checkout probe Linux 3", "Checkout probe Linux 3" },
                 TlsClientDatabase.Load(file).Entries.Select(e => e.Label));
+        }
+
+        [Fact]
+        public async Task Listen_With_A_Name_Does_Not_Add_A_Client_The_File_Has_With_Its_Http2_Fingerprint()
+        {
+            var file = Path.Combine(_directory.FullName, "clients.txt");
+
+            var line = $"{TlsClientCommand.Capture("chrome").Ja4};Checkout probe;Linux;3;" +
+                       "1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p";
+
+            await File.WriteAllTextAsync(file, line + "\n");
+
+            await using (var listener = await Listener.Start(
+                             "--name", "Checkout probe", "--platform", "Linux", "--client-version", "3",
+                             "--append", file, "--tls-client-db", file, "--no-builtin-tls-clients",
+                             "--count", "1")) {
+                await listener.Get("chrome");
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Contains("clients.txt already has", listener.Error);
+
+                // The entry of the file is the client that was named, not another one
+                Assert.DoesNotContain("is also the fingerprint of", listener.Error);
+            }
+
+            Assert.Equal(line + "\n", await File.ReadAllTextAsync(file));
+        }
+
+        [Fact]
+        public async Task Listen_With_A_Name_Completes_The_Line_Of_A_Client_With_Its_Http2_Fingerprint()
+        {
+            var file = Path.Combine(_directory.FullName, "clients.txt");
+            var chrome = TlsClientCommand.Capture("chrome").Ja4;
+            var node = TlsClientCommand.Capture("node-tls").Ja4;
+
+            var withoutH2 = $"{chrome};Checkout probe;Linux;3";
+            var withH2 = $"{withoutH2};{ChromiumH2.Replace(';', ',')}";
+
+            var args = new[] {
+                "--name", "Checkout probe", "--platform", "Linux", "--client-version", "3", "--append", file
+            };
+
+            // A file written by a client that did not get as far as its request, with what an editor left
+            await File.WriteAllTextAsync(file, $"# probes\r\n{node};Other probe\r\n{withoutH2}\r\n\r\n# end");
+
+            await using (var listener = await Listener.Start(args.Concat(new[] { "--count", "1" }).ToArray())) {
+                await listener.Get("chrome");
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Equal(withH2 + "\n", listener.Output);
+                Assert.Contains("Completed in clients.txt", listener.Error);
+            }
+
+            Assert.Equal(
+                $"# probes\r\n{node};Other probe\r\n{withH2}\r\n\r\n# end", await File.ReadAllTextAsync(file));
+
+            // The file says more than a connection given up in the handshake, and as much as a whole one
+            await using (var listener = await Listener.Start(args.Concat(new[] { "--count", "2" }).ToArray())) {
+                await listener.SendClientHelloOnly("chrome");
+                await UntilARequestlessClientIsPrinted();
+                await listener.Get("chrome");
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Equal(new[] { withoutH2, withH2 }, TlsClientCommand.Lines(listener.Output));
+
+                Assert.Equal(
+                    2, listener.Error.Split($"clients.txt already has {withH2}").Length - 1);
+            }
+
+            Assert.Equal(
+                $"# probes\r\n{node};Other probe\r\n{withH2}\r\n\r\n# end", await File.ReadAllTextAsync(file));
+
+            // Seen with another HTTP/2 fingerprint: another line
+            await using (var listener = await Listener.Start(args.Concat(new[] { "--count", "1" }).ToArray())) {
+                await listener.Get("chrome", null, H2Fingerprint.Parse(CurlH2));
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Contains("Added to clients.txt", listener.Error);
+            }
+
+            Assert.Equal(
+                $"# probes\r\n{node};Other probe\r\n{withH2}\r\n\r\n# end\n{withoutH2};{CurlH2.Replace(';', ',')}\n",
+                await File.ReadAllTextAsync(file));
         }
 
         [Fact]

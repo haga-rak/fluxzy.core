@@ -15,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Certificates;
 using Fluxzy.Cli.Commands.Dissects.Json;
+using Fluxzy.Clients.H2;
 using Fluxzy.Core;
 using Fluxzy.Core.ClientHello;
 
@@ -29,15 +30,24 @@ namespace Fluxzy.Cli.Commands.TlsClients
     {
         private const string Unknown = "(unknown)";
 
+        /// <summary>
+        /// How long `listen` holds a connection that ended without a request before it prints it.
+        /// A browser opens more connections than it uses and closes the spare ones as soon as one
+        /// carries its request: that one tells more of the same client, and comes a moment later.
+        /// </summary>
+        private static readonly TimeSpan RequestlessClientDelay = TimeSpan.FromSeconds(1);
+
         public Command Build(CancellationToken cancellationToken)
         {
             var command = new Command("tls-client",
-                "See the TLS fingerprint (JA4) of clients, and what the database of known TLS clients says of them");
+                "See the TLS fingerprint (JA4) and the HTTP/2 fingerprint of clients, and what the database of " +
+                "known TLS clients says of them");
 
             command.AddCommand(BuildListenCommand(cancellationToken));
             command.AddCommand(BuildScanCommand());
             command.AddCommand(BuildListCommand());
             command.AddCommand(BuildLookupCommand());
+            command.AddCommand(BuildMergeCommand());
 
             return command;
         }
@@ -64,12 +74,12 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
         private static object ToJson(TlsClientEntry entry)
         {
-            return new { entry.Ja4, entry.Name, entry.Platform, entry.Version };
+            return new { entry.Ja4, entry.Name, entry.Platform, entry.Version, entry.H2Fingerprint };
         }
 
         private static IEnumerable<object> ToJsonClients(IEnumerable<TlsClientEntry> entries)
         {
-            return entries.Select(e => (object) new { e.Name, e.Platform, e.Version });
+            return entries.Select(e => (object) new { e.Name, e.Platform, e.Version, e.H2Fingerprint });
         }
 
         private static string Labels(IReadOnlyCollection<TlsClientEntry> entries)
@@ -77,11 +87,42 @@ namespace Fluxzy.Cli.Commands.TlsClients
             return entries.Count == 0 ? Unknown : string.Join(", ", entries.Select(e => e.Label));
         }
 
+        /// <summary>
+        /// The clients known for a JA4 that are not known to send this HTTP/2 fingerprint: none
+        /// when no HTTP/2 fingerprint is given
+        /// </summary>
+        private static List<TlsClientEntry> OnTlsAlone(TlsClientDatabase database, string ja4, string? h2Fingerprint)
+        {
+            var known = database.Find(ja4, h2Fingerprint);
+
+            return database.Find(ja4).Where(e => !known.Contains(e)).ToList();
+        }
+
+        /// <summary>
+        /// Who a client is, from both of its fingerprints. A client that sends the JA4 of a known
+        /// client and not its HTTP/2 fingerprint is not that client: it is said to share its
+        /// TLS fingerprint
+        /// </summary>
+        private static string Known(TlsClientDatabase database, string ja4, string? h2Fingerprint)
+        {
+            var known = database.Find(ja4, h2Fingerprint);
+
+            if (known.Count != 0) {
+                return Labels(known);
+            }
+
+            var onTlsAlone = OnTlsAlone(database, ja4, h2Fingerprint);
+
+            return onTlsAlone.Count == 0
+                ? Unknown
+                : $"{Unknown}, the TLS fingerprint of {Labels(onTlsAlone)} with another HTTP/2 fingerprint";
+        }
+
         private static Command BuildListCommand()
         {
             var command = new Command("list",
-                "Print the known TLS clients, one `ja4;name;platform;version` per line: the output is a file " +
-                "that --tls-client-db reads");
+                "Print the known TLS clients, one `ja4;name;platform;version;h2` per line: the output is a file " +
+                "that --tls-client-db reads. h2 is the HTTP/2 fingerprint the client was seen with, when it is known");
 
             var searchOption = new Option<string?>(
                 "--search", "Keep the clients whose fingerprint, name, platform or version contains this text");
@@ -126,7 +167,13 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
             var ja4Argument = new Argument<string>("ja4", "A JA4 fingerprint, as t13d1516h2_8daaf6152771_02713d6af862");
 
+            var h2Option = new Option<string?>(
+                "--h2",
+                "The HTTP/2 fingerprint that came with the JA4, as `1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p`: " +
+                "a client known to send another one is left out");
+
             command.AddArgument(ja4Argument);
+            command.AddOption(h2Option);
             command.AddOption(CreateJsonOption("Output as JSON"));
             TlsClientDatabaseFile.AddOptions(command);
 
@@ -145,8 +192,18 @@ namespace Fluxzy.Cli.Commands.TlsClients
                     return;
                 }
 
+                var h2Text = context.ParseResult.GetValueForOption(h2Option);
+                H2Fingerprint? h2Fingerprint = null;
+
+                if (h2Text != null && !H2Fingerprint.TryParse(h2Text, out h2Fingerprint)) {
+                    Fail<object>(context, $"`{h2Text}` is not an HTTP/2 fingerprint", 2);
+
+                    return;
+                }
+
                 var description = Ja4Description.Read(ja4);
-                var entries = database.Find(ja4);
+                var entries = database.Find(ja4, h2Fingerprint?.AkamaiText);
+                var onTlsAlone = OnTlsAlone(database, ja4, h2Fingerprint?.AkamaiText);
 
                 if (context.Value<bool>("json")) {
                     WriteJson(context.Console, new {
@@ -157,7 +214,9 @@ namespace Fluxzy.Cli.Commands.TlsClients
                         description.CipherSuites,
                         description.Extensions,
                         description.Alpn,
-                        Clients = ToJsonClients(entries)
+                        H2Fingerprint = h2Fingerprint?.AkamaiText,
+                        Clients = ToJsonClients(entries),
+                        TlsOnlyClients = h2Fingerprint == null ? null : ToJsonClients(onTlsAlone)
                     }, true);
                 }
                 else {
@@ -166,11 +225,100 @@ namespace Fluxzy.Cli.Commands.TlsClients
                     foreach (var label in entries.Count == 0 ? new[] { Unknown } : entries.Select(e => e.Label)) {
                         context.Console.Out.Write(label + "\n");
                     }
+
+                    foreach (var entry in onTlsAlone) {
+                        context.Console.Out.Write(
+                            $"{entry.Label} sends this JA4 with another HTTP/2 fingerprint: " +
+                            $"{entry.H2Fingerprint}\n");
+                    }
                 }
 
                 if (entries.Count == 0) {
                     context.ExitCode = 1;
                 }
+            });
+
+            return command;
+        }
+
+        private static Command BuildMergeCommand()
+        {
+            var command = new Command("merge",
+                "Add to a file of TLS clients the lines of other files that tell something new, and print " +
+                "them. A line is left out when the file already gives its JA4 and its HTTP/2 fingerprint to " +
+                "a client of the same name and platform, whatever its version: the version says where a " +
+                "fingerprint was first seen. A line completes the one of the same client that has no HTTP/2 " +
+                "fingerprint, or comes after the lines of the same name and platform. Comments are kept");
+
+            var filesArgument = new Argument<FileInfo[]>(
+                "files", "Files of `ja4;name;platform;version;h2` lines, as `listen --append` writes them") {
+                Arity = ArgumentArity.OneOrMore
+            };
+
+            var intoOption = new Option<FileInfo>(
+                "--into", "The file that takes the new lines. It is created when it does not exist") {
+                IsRequired = true
+            };
+
+            command.AddArgument(filesArgument);
+            command.AddOption(intoOption);
+            command.AddOption(CreateJsonOption("Output as JSON"));
+
+            command.SetHandler(context => {
+                var files = context.ParseResult.GetValueForArgument(filesArgument);
+                var into = context.ParseResult.GetValueForOption(intoOption)!;
+
+                List<MergedLine> merged;
+
+                try {
+                    var entries = new List<TlsClientEntry>();
+
+                    foreach (var file in files) {
+                        try {
+                            entries.AddRange(TlsClientDatabase.Load(file.FullName).Entries);
+                        }
+                        catch (FormatException ex) {
+                            throw new FormatException($"{file.Name}, {ex.Message}", ex);
+                        }
+                    }
+
+                    var content = into.Exists ? File.ReadAllText(into.FullName) : string.Empty;
+                    var result = TlsClientFileMerge.Merge(content, entries, out merged);
+
+                    if (merged.Count != 0) {
+                        into.Directory?.Create();
+
+                        File.WriteAllText(into.FullName, result);
+                    }
+                }
+                catch (Exception ex) when (TlsClientDatabaseFile.IsLoadError(ex)) {
+                    Fail<object>(context, ex.Message);
+
+                    return;
+                }
+
+                if (context.Value<bool>("json")) {
+                    WriteJson(context.Console, merged.Select(m => new {
+                        m.Entry.Ja4,
+                        m.Entry.Name,
+                        m.Entry.Platform,
+                        m.Entry.Version,
+                        m.Entry.H2Fingerprint,
+                        Line = m.Entry.ToLine(),
+                        Completes = m.Completed?.ToLine()
+                    }), true);
+                }
+                else {
+                    foreach (var line in merged) {
+                        context.Console.Out.Write(line.Entry.ToLine() + "\n");
+                    }
+                }
+
+                var completed = merged.Count(m => m.Completed != null);
+
+                context.Console.Error.Write(merged.Count == 0
+                    ? $"Nothing new for {into.Name}\n"
+                    : $"{merged.Count - completed} line(s) added to {into.Name}, {completed} completed\n");
             });
 
             return command;
@@ -335,14 +483,22 @@ namespace Fluxzy.Cli.Commands.TlsClients
         {
             var command = new Command("listen",
                 "Answer TLS connections and print the fingerprint of each client that connects, once for " +
-                "each JA4. A client needs no proxy setting: point it to https://<address>:<port>. It gets its " +
+                "each JA4. A client needs no proxy setting: point it to https://<host>:<port>, with a host " +
+                "name such as localhost and not an IP address, to which a client sends no server name and so " +
+                "another JA4. It gets its " +
                 "fingerprint as a text page, with a certificate of the fluxzy root authority. A client that " +
-                "does not trust the certificate is printed too");
+                "does not trust the certificate is printed too. A client that offers HTTP/2 is answered over " +
+                "HTTP/2 and printed with its HTTP/2 fingerprint, read from its first request: when it was " +
+                "printed before without it, for a connection it gave up, it is printed again. A connection " +
+                "that ends without a request is printed a second later, unless the same client sent a " +
+                "request in between. A connection " +
+                "that resumes a TLS session is not printed: its JA4 is not the one of a first connection");
 
             var nameOption = new Option<string?>(
                 "--name",
                 "Name the clients that connect: each fingerprint is printed as the line " +
-                "`ja4;name;platform;version` of a file for --tls-client-db");
+                "`ja4;name;platform;version;h2` of a file for --tls-client-db, h2 being the HTTP/2 fingerprint " +
+                "of a client that sent a request over HTTP/2");
 
             var platformOption = new Option<string?>("--platform", "With --name, the platform of the entry");
 
@@ -352,10 +508,11 @@ namespace Fluxzy.Cli.Commands.TlsClients
             var appendOption = new Option<FileInfo?>(
                 "--append",
                 "With --name, add each line to this file, which is created when it does not exist. A line " +
-                "the file already has is not added again");
+                "the file already has is not added again, and the line of the same client without its HTTP/2 " +
+                "fingerprint is completed");
 
             var countOption = new Option<int?>(
-                "--count", "Exit after this many different fingerprints");
+                "--count", "Exit after this many fingerprints printed");
 
             countOption.AddValidator(result => {
                 if (result.GetValueOrDefault<int?>() is <= 0) {
@@ -396,13 +553,13 @@ namespace Fluxzy.Cli.Commands.TlsClients
                 }
 
                 // The name each client gets, when one is given
-                Func<string, TlsClientEntry>? createEntry = name == null
+                Func<string, string?, TlsClientEntry>? createEntry = name == null
                     ? null
-                    : ja4 => new TlsClientEntry(ja4, name, platform, version);
+                    : (ja4, h2Fingerprint) => new TlsClientEntry(ja4, name, platform, version, h2Fingerprint);
 
                 try {
                     // Fails now on a name that cannot be in a file, not at the first client
-                    createEntry?.Invoke("t13d000000_000000000000_000000000000");
+                    createEntry?.Invoke("t13d000000_000000000000_000000000000", null);
 
                     if (appendFile is { Exists: true }) {
                         TlsClientDatabase.Load(appendFile.FullName);
@@ -421,23 +578,90 @@ namespace Fluxzy.Cli.Commands.TlsClients
                     stopSource.CancelAfter(TimeSpan.FromSeconds(timeout.Value));
                 }
 
-                var seen = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+                var seen = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                var printed = 0;
+                var withoutServerNameSaid = 0;
+                var resumedSaid = 0;
                 var outputLock = new object();
+                var held = new List<Task>();
+                var stopToken = stopSource.Token;
 
                 void OnClient(ListenedClient client)
                 {
-                    var fingerprint = client.Fingerprint;
+                    if (client.SentRequest) {
+                        Print(client);
 
-                    // Two connections of one client report it once
-                    if (!seen.TryAdd(fingerprint.Ja4, true)) {
                         return;
                     }
 
-                    var known = database.Find(fingerprint.Ja4);
-                    var entry = createEntry?.Invoke(fingerprint.Ja4);
+                    lock (held) {
+                        held.Add(PrintLater(client));
+                    }
+                }
+
+                async Task PrintLater(ListenedClient client)
+                {
+                    try {
+                        await Task.Delay(RequestlessClientDelay, stopToken);
+                    }
+                    catch (OperationCanceledException) {
+                        // The listener stops: now or never
+                    }
+
+                    Print(client);
+                }
+
+                void Print(ListenedClient client)
+                {
+                    var fingerprint = client.Fingerprint;
+
+                    if (client.ResumesSession) {
+                        // Browsers do it from their second connection on
+                        if (Interlocked.Exchange(ref resumedSaid, 1) == 0) {
+                            lock (outputLock) {
+                                console.Error.Write(
+                                    $"{fingerprint.Ja4} is not printed: its ClientHello resumes a TLS session, " +
+                                    "with an extension more than on a first connection (pre_shared_key). " +
+                                    "A client that was not printed before has to be started again\n");
+                            }
+                        }
+
+                        return;
+                    }
+
+                    // Without the setting a client draws for each connection: two connections of one client
+                    // have the same
+                    var h2Fingerprint = client.H2Fingerprint?.AkamaiTextWithoutGrease;
+
+                    lock (seen) {
+                        // Two connections of one client report it once. The same JA4 is reported again
+                        // with an HTTP/2 fingerprint it was not seen with: a connection given up in the
+                        // handshake says less than the next one of the same client
+                        if (!seen.TryGetValue(fingerprint.Ja4, out var seenWith)) {
+                            seen[fingerprint.Ja4] = seenWith = new HashSet<string>(StringComparer.Ordinal);
+                        }
+                        else if (h2Fingerprint == null) {
+                            return;
+                        }
+
+                        if (!seenWith.Add(h2Fingerprint ?? string.Empty)) {
+                            return;
+                        }
+                    }
+
+                    var known = database.Find(fingerprint.Ja4, h2Fingerprint);
+                    var entry = createEntry?.Invoke(fingerprint.Ja4, h2Fingerprint);
 
                     lock (outputLock) {
+                        if (client.ServerName == null && Interlocked.Exchange(ref withoutServerNameSaid, 1) == 0) {
+                            console.Error.Write(
+                                $"{fingerprint.Ja4} comes from a client that sent no server name, as a client " +
+                                "does when it is given an IP address: it sends another JA4 to a host name\n");
+                        }
+
                         if (json) {
+                            var headersPriority = client.H2Fingerprint?.HeadersPriority;
+
                             WriteJson(console, new {
                                 fingerprint.Ja4,
                                 fingerprint.Ja3,
@@ -445,7 +669,19 @@ namespace Fluxzy.Cli.Commands.TlsClients
                                 client.ServerName,
                                 Alpn = fingerprint.AlpnProtocols,
                                 client.UserAgent,
+                                H2Fingerprint = client.H2Fingerprint?.AkamaiText,
+                                H2HeadersPriority = headersPriority == null
+                                    ? null
+                                    : new {
+                                        headersPriority.Value.Weight,
+                                        headersPriority.Value.StreamDependency,
+                                        headersPriority.Value.Exclusive
+                                    },
+                                H2FirstStreamId = client.H2Fingerprint?.FirstStreamIdentifier,
                                 Clients = ToJsonClients(known),
+                                TlsOnlyClients = h2Fingerprint == null
+                                    ? null
+                                    : ToJsonClients(OnTlsAlone(database, fingerprint.Ja4, h2Fingerprint)),
                                 Entry = entry?.ToLine()
                             }, false);
                         }
@@ -453,12 +689,16 @@ namespace Fluxzy.Cli.Commands.TlsClients
                             console.Out.Write(entry.ToLine() + "\n");
                         }
                         else {
-                            console.Out.Write(
-                                $"{fingerprint.Ja4}  {Labels(known)}  {client.UserAgent}".TrimEnd() + "\n");
+                            var columns = new[] {
+                                fingerprint.Ja4, h2Fingerprint, Known(database, fingerprint.Ja4, h2Fingerprint),
+                                client.UserAgent
+                            };
+
+                            console.Out.Write(string.Join("  ", columns.Where(c => c != null)) + "\n");
                         }
 
                         if (entry != null) {
-                            var others = known.Where(k => !k.Equals(entry)).ToList();
+                            var others = known.Where(k => !k.NamesTheClientOf(entry)).ToList();
 
                             if (others.Count != 0) {
                                 console.Error.Write(
@@ -471,7 +711,7 @@ namespace Fluxzy.Cli.Commands.TlsClients
                         }
                     }
 
-                    if (count != null && seen.Count >= count.Value) {
+                    if (count != null && Interlocked.Increment(ref printed) >= count.Value) {
                         stopSource.Cancel();
                     }
                 }
@@ -503,6 +743,15 @@ namespace Fluxzy.Cli.Commands.TlsClients
                     catch (OperationCanceledException) {
                     }
                 }
+
+                // The listener is stopped: no connection is added to the ones that wait to be printed
+                Task[] waiting;
+
+                lock (held) {
+                    waiting = held.ToArray();
+                }
+
+                await Task.WhenAll(waiting);
             });
 
             return command;
@@ -515,19 +764,42 @@ namespace Fluxzy.Cli.Commands.TlsClients
         {
             var fingerprint = client.Fingerprint;
 
+            var h2Fingerprint = client.H2Fingerprint?.AkamaiTextWithoutGrease;
+
             return $"ja4: {fingerprint.Ja4}\n" +
                    $"ja3: {fingerprint.Ja3}\n" +
                    $"ja3 hash: {fingerprint.Ja3Hash}\n" +
-                   $"known as: {Labels(database.Find(fingerprint.Ja4))}\n";
+                   (h2Fingerprint == null ? string.Empty : $"h2: {h2Fingerprint}\n") +
+                   $"known as: {Known(database, fingerprint.Ja4, h2Fingerprint)}\n" +
+                   (client.ResumesSession
+                       ? "this connection resumes a TLS session: the ja4 of a first connection is another one\n"
+                       : string.Empty);
         }
 
         private static void Append(IConsole console, FileInfo file, TlsClientEntry entry)
         {
             try {
                 var content = File.Exists(file.FullName) ? File.ReadAllText(file.FullName) : string.Empty;
+                var sameClient = TlsClientDatabase.Parse(content).Entries.Where(e => e.NamesTheClientOf(entry)).ToList();
 
-                if (TlsClientDatabase.Parse(content).Entries.Contains(entry)) {
-                    console.Error.Write($"{file.Name} already has {entry.ToLine()}\n");
+                // The same line, or a line that says more: the client with the HTTP/2 fingerprint
+                // that this connection did not show
+                var has = sameClient.FirstOrDefault(e => e.Equals(entry))
+                          ?? (entry.H2Fingerprint == null ? sameClient.FirstOrDefault() : null);
+
+                if (has != null) {
+                    console.Error.Write($"{file.Name} already has {has.ToLine()}\n");
+
+                    return;
+                }
+
+                // A line that says less is the one to complete
+                var incomplete = sameClient.FirstOrDefault(e => e.H2Fingerprint == null);
+
+                if (incomplete != null) {
+                    File.WriteAllText(file.FullName, ReplaceLine(content, incomplete, entry));
+
+                    console.Error.Write($"Completed in {file.Name}\n");
 
                     return;
                 }
@@ -544,6 +816,28 @@ namespace Fluxzy.Cli.Commands.TlsClients
             catch (Exception ex) when (TlsClientDatabaseFile.IsLoadError(ex)) {
                 console.Error.Write($"Not added to {file.Name} : {ex.Message}\n");
             }
+        }
+
+        /// <summary>
+        /// The text of a file where the first line that holds <paramref name="entry" /> holds
+        /// <paramref name="replacement" /> instead. The other lines, comments and line endings
+        /// included, are left as they are.
+        /// </summary>
+        private static string ReplaceLine(string content, TlsClientEntry entry, TlsClientEntry replacement)
+        {
+            var lines = content.Split('\n');
+
+            for (var i = 0; i < lines.Length; i++) {
+                var line = lines[i].TrimEnd('\r');
+
+                if (TlsClientDatabase.Parse(line).Entries.Contains(entry)) {
+                    lines[i] = replacement.ToLine() + lines[i].Substring(line.Length);
+
+                    break;
+                }
+            }
+
+            return string.Join("\n", lines);
         }
     }
 }

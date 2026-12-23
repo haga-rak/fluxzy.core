@@ -60,14 +60,16 @@ namespace Fluxzy.Tests._Fixtures
         ///     The same request, sent to a TLS server without a proxy in between.
         /// </summary>
         public static async Task<ShapedResponse> GetDirect(
-            IPEndPoint server, string host, string path, AdvancedTlsSettings settings, string? userAgent = null)
+            IPEndPoint server, string host, string path, AdvancedTlsSettings settings, string? userAgent = null,
+            H2Fingerprint? h2Fingerprint = null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using var client = new TcpClient();
 
             await client.ConnectAsync(server.Address, server.Port, timeout.Token);
 
-            return await Get(client.GetStream(), host, server.Port, path, settings, userAgent, null, timeout.Token);
+            return await Get(
+                client.GetStream(), host, server.Port, path, settings, userAgent, h2Fingerprint, timeout.Token);
         }
 
         private static async Task<ShapedResponse> Get(

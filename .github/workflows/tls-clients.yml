@@ -1,0 +1,168 @@
+name: TLS clients
+
+# Keeps src/Fluxzy.Core/Resources/TlsClients.txt current. Each week the current release
+# of each browser is downloaded on a hosted runner and pointed to `fluxzy tls-client
+# listen`, which gives the line of its fingerprints: see build/tls-clients/measure.sh.
+# The lines that tell something the file does not are proposed in one pull request, on a
+# branch that the next run writes again. A browser released with the fingerprints of its
+# previous version adds nothing, and this workflow merges nothing.
+#
+# The pull request is opened with the token of the workflow, which needs "Allow GitHub
+# Actions to create and approve pull requests" in the settings of the repository
+# (Actions, General). Without it the branch is still pushed, and the run says where to
+# open the pull request from. No workflow runs on a pull request opened this way.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 * * 1'   # Mondays 05:00 UTC
+
+concurrency:
+  group: tls-clients
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  measure:
+    name: Measure ${{ matrix.browser }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        browser: [chrome, firefox]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the version of the build comes from the history
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      # certutil, which gives Chrome the root certificate of fluxzy
+      - name: Install NSS tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libnss3-tools
+
+      - name: Build fluxzy
+        run: dotnet build src/Fluxzy -c Release -f net10.0
+
+      - name: Measure
+        shell: bash
+        env:
+          FLUXZY: dotnet ${{ github.workspace }}/src/Fluxzy/bin/Release/net10.0/fluxzy.dll
+        run: bash build/tls-clients/measure.sh ${{ matrix.browser }} measured-${{ matrix.browser }}-${{ runner.os }}.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measured-${{ matrix.browser }}-${{ runner.os }}
+          path: measured-${{ matrix.browser }}-${{ runner.os }}.txt
+          if-no-files-found: error
+
+  propose:
+    name: Propose the new lines
+    needs: measure
+    # What was measured is proposed even when a browser could not be: its job failed and says why
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: automation/tls-clients
+      FILE: src/Fluxzy.Core/Resources/TlsClients.txt
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: measured-*
+          path: measured
+          merge-multiple: true
+
+      - name: Build fluxzy
+        run: dotnet build src/Fluxzy -c Release -f net10.0
+
+      - name: Add the new lines
+        id: merge
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(measured/*.txt)
+
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No browser was measured"
+            exit 1
+          fi
+
+          cat "${files[@]}"
+
+          dotnet src/Fluxzy/bin/Release/net10.0/fluxzy.dll tls-client merge "${files[@]}" --into "$FILE" > added.txt
+
+          if git diff --quiet -- "$FILE"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The pull request starts no workflow: what reads the file is checked here
+      - name: Check the file
+        if: steps.merge.outputs.changed == 'true'
+        run: >
+          dotnet test test/Fluxzy.Tests -f net10.0
+          --filter "FullyQualifiedName~TlsClientDatabaseTests|FullyQualifiedName~TlsClientMergeTests|FullyQualifiedName~TlsClientListAndLookupTests"
+
+      - name: Open or update the pull request
+        if: steps.merge.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add "$FILE"
+          git commit -m "Add the fingerprints of new browser releases to the known TLS clients"
+          git push --force origin "$BRANCH"
+
+          {
+            echo "The weekly measure of the current browser releases gave fingerprints that the file of known TLS clients does not have for these clients:"
+            echo
+            echo '```'
+            cat added.txt
+            echo '```'
+            echo
+            echo "Each line is \`ja4;name;platform;version;h2\`, as \`fluxzy tls-client listen\` gave it three times in a row to a browser downloaded for the run and started with a new profile. A line can take the place of the one of the same client that had no HTTP/2 fingerprint."
+            echo
+            echo "The database tests were run on the result. No other check runs on this pull request."
+          } > body.md
+
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file body.md
+          elif ! gh pr create --base "$BASE" --head "$BRANCH" --body-file body.md \
+              --title "Add the fingerprints of new browser releases to the known TLS clients"; then
+            echo "::warning::The pull request could not be opened with the token of the workflow. Open it from ${{ github.server_url }}/${{ github.repository }}/compare/$BASE...$BRANCH"
+          fi
