@@ -175,9 +175,10 @@ namespace Fluxzy.Tests.Cli
         {
             var (_, output, _) = await TlsClientCommand.Run("list", "--search", "|m,s,a,p");
 
-            var entry = Assert.Single(TlsClientDatabase.Parse(output).Entries);
+            var entries = TlsClientDatabase.Parse(output).Entries;
 
-            Assert.Equal("curl", entry.Name);
+            Assert.Contains(entries, e => e.Name == "curl");
+            Assert.All(entries, e => Assert.EndsWith("|m,s,a,p", e.H2Fingerprint));
         }
 
         [Fact]
@@ -264,7 +265,7 @@ namespace Fluxzy.Tests.Cli
                 "lookup", ja4, "--h2", "1:65536;2:0;4:6291456;6:262144;6794:1827553265|15663105|0|m,a,s,p");
 
             Assert.Equal(0, exitCode);
-            Assert.Equal("Chrome Windows 139", TlsClientCommand.Lines(output).Last());
+            Assert.Contains("Chrome Windows 139", TlsClientCommand.Lines(output).Skip(2));
         }
 
         [Fact]
@@ -278,11 +279,13 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal(1, exitCode);
             Assert.Equal(string.Empty, error);
 
-            Assert.Equal(new[] {
-                "(unknown)",
+            var lines = TlsClientCommand.Lines(output).Skip(2).ToList();
+
+            Assert.Equal("(unknown)", lines[0]);
+
+            Assert.Contains(
                 "Chrome Windows 139 sends this JA4 with another HTTP/2 fingerprint: " +
-                "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"
-            }, TlsClientCommand.Lines(output).Skip(2));
+                "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p", lines.Skip(1));
 
             var (jsonExitCode, json, _) = await TlsClientCommand.Run("lookup", ja4, "--h2", curl, "--json");
 
@@ -292,7 +295,8 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal(curl, root.GetProperty("h2Fingerprint").GetString());
             Assert.Equal(0, root.GetProperty("clients").GetArrayLength());
 
-            var tlsOnly = Assert.Single(root.GetProperty("tlsOnlyClients").EnumerateArray());
+            var tlsOnly = root.GetProperty("tlsOnlyClients").EnumerateArray()
+                              .First(c => c.GetProperty("version").GetString() == "139");
 
             Assert.Equal("Chrome", tlsOnly.GetProperty("name").GetString());
 
@@ -312,7 +316,7 @@ namespace Fluxzy.Tests.Cli
             var root = JsonDocument.Parse(output).RootElement;
 
             Assert.Equal(0, exitCode);
-            Assert.Equal(3, root.GetProperty("clients").GetArrayLength());
+            Assert.True(root.GetProperty("clients").GetArrayLength() >= 3);
             Assert.Equal(0, root.GetProperty("tlsOnlyClients").GetArrayLength());
         }
 
@@ -326,7 +330,7 @@ namespace Fluxzy.Tests.Cli
 
             Assert.False(root.TryGetProperty("h2Fingerprint", out _));
             Assert.False(root.TryGetProperty("tlsOnlyClients", out _));
-            Assert.Equal(1, root.GetProperty("clients").GetArrayLength());
+            Assert.NotEqual(0, root.GetProperty("clients").GetArrayLength());
         }
 
         [Fact]

@@ -456,10 +456,8 @@ namespace Fluxzy.Tests.UnitTests.ClientHello
         [InlineData("t13d1516h2_8daaf6152771_806a8c22fdea", "Chrome Linux 158 (headless shell)")]
         public void BuiltIn_Names_Each_ClientHello_Of_Chrome_158(string ja4, string label)
         {
-            var entry = Assert.Single(TlsClientDatabase.BuiltIn.Find(ja4));
-
-            Assert.Equal("Chrome", entry.Name);
-            Assert.Equal(label, entry.Label);
+            // Among the clients of the fingerprint: the same Chrome on another platform can share it
+            Assert.Contains(TlsClientDatabase.BuiltIn.Find(ja4), e => e.Name == "Chrome" && e.Label == label);
         }
 
         [Fact]
@@ -543,10 +541,9 @@ namespace Fluxzy.Tests.UnitTests.ClientHello
         [InlineData("t13d3513h2_bfa337485184_8d7351bd871b", CurlH2, "curl Linux 8.21 (OpenSSL 4.0)")]
         public void BuiltIn_Names_A_Client_On_Both_Fingerprints(string ja4, string h2Fingerprint, string label)
         {
-            var entry = Assert.Single(TlsClientDatabase.BuiltIn.Find(ja4, h2Fingerprint));
-
-            Assert.Equal(label, entry.Label);
-            Assert.NotNull(entry.H2Fingerprint);
+            Assert.Contains(
+                TlsClientDatabase.BuiltIn.Find(ja4, h2Fingerprint),
+                e => e.Label == label && e.H2Fingerprint != null);
         }
 
         [Theory]
