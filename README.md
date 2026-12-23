@@ -310,6 +310,7 @@ fluxzy tls-client listen --name "Checkout probe" --platform Linux --append clien
 fluxzy tls-client scan capture.fxzy
 fluxzy tls-client scan capture.fxzy --suggest >> clients.txt   # named after the User-Agent: read them first
 
+fluxzy tls-client merge measured.txt --into clients.txt         # add the lines that tell something new
 fluxzy tls-client list                                          # the clients shipped with fluxzy
 fluxzy tls-client lookup t13d1516h2_8daaf6152771_02713d6af862   # who sends this JA4
 fluxzy tls-client lookup t13d1516h2_8daaf6152771_d8a2da3f94cd --h2 "3:100;4:65536;2:0|1048510465|0|m,s,a,p"

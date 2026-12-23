@@ -47,6 +47,7 @@ namespace Fluxzy.Cli.Commands.TlsClients
             command.AddCommand(BuildScanCommand());
             command.AddCommand(BuildListCommand());
             command.AddCommand(BuildLookupCommand());
+            command.AddCommand(BuildMergeCommand());
 
             return command;
         }
@@ -235,6 +236,89 @@ namespace Fluxzy.Cli.Commands.TlsClients
                 if (entries.Count == 0) {
                     context.ExitCode = 1;
                 }
+            });
+
+            return command;
+        }
+
+        private static Command BuildMergeCommand()
+        {
+            var command = new Command("merge",
+                "Add to a file of TLS clients the lines of other files that tell something new, and print " +
+                "them. A line is left out when the file already gives its JA4 and its HTTP/2 fingerprint to " +
+                "a client of the same name and platform, whatever its version: the version says where a " +
+                "fingerprint was first seen. A line completes the one of the same client that has no HTTP/2 " +
+                "fingerprint, or comes after the lines of the same name and platform. Comments are kept");
+
+            var filesArgument = new Argument<FileInfo[]>(
+                "files", "Files of `ja4;name;platform;version;h2` lines, as `listen --append` writes them") {
+                Arity = ArgumentArity.OneOrMore
+            };
+
+            var intoOption = new Option<FileInfo>(
+                "--into", "The file that takes the new lines. It is created when it does not exist") {
+                IsRequired = true
+            };
+
+            command.AddArgument(filesArgument);
+            command.AddOption(intoOption);
+            command.AddOption(CreateJsonOption("Output as JSON"));
+
+            command.SetHandler(context => {
+                var files = context.ParseResult.GetValueForArgument(filesArgument);
+                var into = context.ParseResult.GetValueForOption(intoOption)!;
+
+                List<MergedLine> merged;
+
+                try {
+                    var entries = new List<TlsClientEntry>();
+
+                    foreach (var file in files) {
+                        try {
+                            entries.AddRange(TlsClientDatabase.Load(file.FullName).Entries);
+                        }
+                        catch (FormatException ex) {
+                            throw new FormatException($"{file.Name}, {ex.Message}", ex);
+                        }
+                    }
+
+                    var content = into.Exists ? File.ReadAllText(into.FullName) : string.Empty;
+                    var result = TlsClientFileMerge.Merge(content, entries, out merged);
+
+                    if (merged.Count != 0) {
+                        into.Directory?.Create();
+
+                        File.WriteAllText(into.FullName, result);
+                    }
+                }
+                catch (Exception ex) when (TlsClientDatabaseFile.IsLoadError(ex)) {
+                    Fail<object>(context, ex.Message);
+
+                    return;
+                }
+
+                if (context.Value<bool>("json")) {
+                    WriteJson(context.Console, merged.Select(m => new {
+                        m.Entry.Ja4,
+                        m.Entry.Name,
+                        m.Entry.Platform,
+                        m.Entry.Version,
+                        m.Entry.H2Fingerprint,
+                        Line = m.Entry.ToLine(),
+                        Completes = m.Completed?.ToLine()
+                    }), true);
+                }
+                else {
+                    foreach (var line in merged) {
+                        context.Console.Out.Write(line.Entry.ToLine() + "\n");
+                    }
+                }
+
+                var completed = merged.Count(m => m.Completed != null);
+
+                context.Console.Error.Write(merged.Count == 0
+                    ? $"Nothing new for {into.Name}\n"
+                    : $"{merged.Count - completed} line(s) added to {into.Name}, {completed} completed\n");
             });
 
             return command;
