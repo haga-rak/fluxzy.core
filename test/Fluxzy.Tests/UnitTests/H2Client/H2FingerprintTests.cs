@@ -164,6 +164,38 @@ namespace Fluxzy.Tests.UnitTests.H2Client
             Assert.NotEqual(reference, H2Fingerprint.Parse(Chrome, new H2StreamPriority(256, 0, true), 3));
         }
 
+        [Theory]
+        [InlineData(0x0a0a, true)]
+        [InlineData(0x1aca, true)]
+        [InlineData(0xea8a, true)]
+        [InlineData(0xfafa, true)]
+        [InlineData(1, false)]
+        [InlineData(6, false)]
+        [InlineData(9, false)]
+        [InlineData(0x0a0b, false)]
+        [InlineData(0x0b0a, false)]
+        [InlineData(0xa0a0, false)]
+        public void A_Grease_Setting_Has_An_Identifier_Of_The_Form_0xXaXa(int identifier, bool grease)
+        {
+            Assert.Equal(grease, H2Fingerprint.IsGreaseSetting((ushort) identifier));
+        }
+
+        [Theory]
+        [InlineData("1:65536;2:0;4:6291456;6:262144;6858:727942238|15663105|0|m,a,s,p",
+            "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p")]
+        [InlineData("60042:678860191;1:65536;2:0|15663105|0|m,a,s,p", "1:65536;2:0|15663105|0|m,a,s,p")]
+        [InlineData("2570:1;6858:2|0|0|m,s,a,p", "|0|0|m,s,a,p")]
+        [InlineData("3:100;4:65536;2:0|1048510465|0|m,s,a,p", "3:100;4:65536;2:0|1048510465|0|m,s,a,p")]
+        public void The_Text_Without_Grease_Is_The_Same_On_Every_Connection(string text, string withoutGrease)
+        {
+            var fingerprint = H2Fingerprint.Parse(text);
+
+            // The text itself is what was sent
+            Assert.Equal(text, fingerprint.AkamaiText);
+            Assert.Equal(withoutGrease, fingerprint.AkamaiTextWithoutGrease);
+            Assert.Equal(withoutGrease, H2Fingerprint.Parse(withoutGrease).AkamaiText);
+        }
+
         [Fact]
         public void The_Default_Is_What_Fluxzy_Has_Always_Sent()
         {

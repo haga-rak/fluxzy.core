@@ -95,7 +95,10 @@ namespace Fluxzy.Clients.H2
             }
 
             ConnectionWindowSize = (int) Math.Min((long) DefaultWindowSize + connectionWindowIncrement, int.MaxValue);
-            AkamaiText = BuildAkamaiText();
+            AkamaiText = BuildAkamaiText(false);
+            AkamaiTextWithoutGrease = Array.Exists(_settings, s => IsGreaseSetting(s.Identifier))
+                ? BuildAkamaiText(true)
+                : AkamaiText;
             _hashCode = BuildHashCode();
         }
 
@@ -151,6 +154,12 @@ namespace Fluxzy.Clients.H2
         public string AkamaiText { get; }
 
         /// <summary>
+        ///     <see cref="AkamaiText" /> without the settings that <see cref="IsGreaseSetting" />
+        ///     tells apart: what is left is the same on every connection of the client.
+        /// </summary>
+        internal string AkamaiTextWithoutGrease { get; }
+
+        /// <summary>
         ///     The window of a stream as the peer sees it: SETTINGS_INITIAL_WINDOW_SIZE, or the
         ///     protocol default when it is not sent.
         /// </summary>
@@ -171,6 +180,16 @@ namespace Fluxzy.Clients.H2
         ///     SETTINGS_MAX_HEADER_LIST_SIZE, null when it is not sent.
         /// </summary>
         internal int? MaxHeaderListSize { get; }
+
+        /// <summary>
+        ///     True for the identifier of a setting that means nothing, sent to keep servers
+        ///     tolerant of the settings they do not know (GREASE). Chromium has sent one, with an
+        ///     identifier of the form 0x?a?a and a value both drawn for each connection.
+        /// </summary>
+        internal static bool IsGreaseSetting(ushort identifier)
+        {
+            return (identifier & 0x0f0f) == 0x0a0a;
+        }
 
         /// <summary>
         ///     What is announced to a remote in place of this fingerprint, made once per policy.
@@ -316,17 +335,20 @@ namespace Fluxzy.Clients.H2
             return true;
         }
 
-        private string BuildAkamaiText()
+        private string BuildAkamaiText(bool withoutGrease)
         {
             var builder = new StringBuilder(64);
 
-            for (var i = 0; i < _settings.Length; i++) {
-                if (i > 0)
+            foreach (var setting in _settings) {
+                if (withoutGrease && IsGreaseSetting(setting.Identifier))
+                    continue;
+
+                if (builder.Length > 0)
                     builder.Append(';');
 
-                builder.Append(_settings[i].Identifier.ToString(CultureInfo.InvariantCulture))
+                builder.Append(setting.Identifier.ToString(CultureInfo.InvariantCulture))
                        .Append(':')
-                       .Append(_settings[i].Value.ToString(CultureInfo.InvariantCulture));
+                       .Append(setting.Value.ToString(CultureInfo.InvariantCulture));
             }
 
             builder.Append('|').Append(ConnectionWindowIncrement.ToString(CultureInfo.InvariantCulture)).Append('|');

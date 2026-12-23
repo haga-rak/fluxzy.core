@@ -1,10 +1,18 @@
 # TLS clients known to fluxzy, by JA4 fingerprint.
 #
-# One entry per line: ja4;name;platform;version
+# One entry per line: ja4;name;platform;version;h2
 # Platform and version are optional. They say where the fingerprint was seen, not
 # the only place where it can be: a fingerprint identifies a TLS stack and its
 # configuration, so several clients can share one, and one client can send
 # several over its versions.
+#
+# h2 is optional too: the HTTP/2 fingerprint the client was seen with, in the form
+# introduced by Akamai (SETTINGS|WINDOW_UPDATE|PRIORITY|pseudo-header order) with
+# its settings separated by a comma. It is left out for a client that does not
+# offer HTTP/2 and for a line whose client was not seen over HTTP/2. A setting that
+# changes on each connection (GREASE, seen with Chrome 131 and 139) is not written.
+# On a Windows line, it was seen with the Linux build of the same version, which
+# sends the JA4 of the line.
 #
 # The fingerprint of a client built on OpenSSL or GnuTLS follows the cipher policy
 # of the system. The entries below were seen with the default policy of a recent
@@ -14,22 +22,22 @@
 t13d1516h2_8daaf6152771_02713d6af862;Chrome;Windows;131
 t13d1516h2_8daaf6152771_02713d6af862;Chrome;Android;131
 t13d1516h2_8daaf6152771_02713d6af862;Edge;Windows;131
-t13d1516h2_8daaf6152771_d8a2da3f94cd;Chrome;Windows;139
+t13d1516h2_8daaf6152771_d8a2da3f94cd;Chrome;Windows;139;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p
 
 # Chrome for Testing 158 has three fingerprints. Started as it is, it sends one
 # extension more (4832) than with its field trials turned off, which is what
 # Playwright does. Its headless shell sends neither this extension nor trust anchors.
-t13d1518h2_8daaf6152771_4980c97edce0;Chrome;Linux;158
-t13d1517h2_8daaf6152771_cb7bf5808d99;Chrome;Linux;158
-t13d1516h2_8daaf6152771_806a8c22fdea;Chrome;Linux;158 (headless shell)
+t13d1518h2_8daaf6152771_4980c97edce0;Chrome;Linux;158;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p
+t13d1517h2_8daaf6152771_cb7bf5808d99;Chrome;Linux;158;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p
+t13d1516h2_8daaf6152771_806a8c22fdea;Chrome;Linux;158 (headless shell);1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p
 
 # Firefox
-t13d1716h2_5b57614c22b0_eeeea6562960;Firefox;Windows;133
-t13d1717h2_5b57614c22b0_3cbfd9057e0d;Firefox;Windows;142
-t13d1517h2_8daaf6152771_3e9721a6796e;Firefox;Linux;160
+t13d1716h2_5b57614c22b0_eeeea6562960;Firefox;Windows;133;1:65536,2:0,4:131072,5:16384|12517377|0|m,p,a,s
+t13d1717h2_5b57614c22b0_3cbfd9057e0d;Firefox;Windows;142;1:65536,2:0,4:131072,5:16384|12517377|0|m,p,a,s
+t13d1517h2_8daaf6152771_3e9721a6796e;Firefox;Linux;160;1:65536,2:0,4:131072,5:16384|12517377|0|m,p,a,s
 
 # Command line clients and runtimes
-t13d3513h2_bfa337485184_8d7351bd871b;curl;Linux;8.21 (OpenSSL 4.0)
+t13d3513h2_bfa337485184_8d7351bd871b;curl;Linux;8.21 (OpenSSL 4.0);3:100,4:65536,2:0|1048510465|0|m,s,a,p
 t13d351200_bfa337485184_a141b6f9fa1c;OpenSSL;Linux;4.0
 t13d351200_bfa337485184_a141b6f9fa1c;Python;Linux;3.15 (OpenSSL 4.0)
 t13d521100_b262b3658495_8e6e362c5eac;Node.js;Linux;26

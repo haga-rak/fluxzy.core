@@ -148,7 +148,8 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
                     var entry = new TlsClientEntry(fingerprint.Ja4, client.Name, client.Platform, client.Version);
 
-                    if (fingerprint.Clients.Contains(entry)) {
+                    // The capture is read for its JA4 alone: an entry that says more is the same client
+                    if (fingerprint.Clients.Any(c => c.NamesTheClientOf(entry))) {
                         continue;
                     }
 

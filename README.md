@@ -174,9 +174,11 @@ Options:
                                                        (`clientH2Fingerprint`) when the client speaks HTTP/2 to fluxzy. Without
                                                        it, a fingerprint is read only when a rule uses it [default: False]
   --tls-client-db <tls-client-db>                      Add the entries of a file to the TLS clients that `TlsClientNameFilter`
-                                                       knows by name. One entry per line: `ja4;name;platform;version`,
-                                                       platform and version are optional, a line that starts with # is a
-                                                       comment []
+                                                       knows by name. One entry per line: `ja4;name;platform;version;h2`, where
+                                                       platform, version and h2 are optional. h2 is the HTTP/2 fingerprint of
+                                                       the client with its settings separated by a comma, as
+                                                       `1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p`. A line that starts
+                                                       with # is a comment []
   --no-builtin-tls-clients                             With --tls-client-db, know only the TLS clients of the file, without
                                                        the ones shipped with fluxzy [default: False]
   -c, --include-dump                                   Include tcp dumps on captured output [default: False]
@@ -288,8 +290,9 @@ lowered, and `--mirror-policy exact` announces what the client did.
 HTTP/2 to clients, and the fingerprint is kept in the capture.
 
 `TlsClientFingerprintFilter` selects exchanges on the JA4 and `TlsClientNameFilter` on the name of a known
-client. `--tls-client-db` adds your own clients to the ones shipped with fluxzy, one `ja4;name;platform;version`
-per line:
+client. `--tls-client-db` adds your own clients to the ones shipped with fluxzy, one `ja4;name;platform;version;h2`
+per line. Platform, version and h2 are optional; h2 is the HTTP/2 fingerprint the client was seen with, its
+settings separated by a comma:
 
 ```bash
 echo "t13d1011h2_61a7ad8aa9b6_3fcd1a44f3e3;Checkout probe;Linux" > clients.txt

@@ -134,6 +134,63 @@ namespace Fluxzy.Tests.Cli
             Assert.True(Ja4Syntax.IsValid(entry.GetProperty("ja4").GetString()));
         }
 
+        [Fact]
+        public async Task List_Prints_The_Http2_Fingerprint_Of_A_Client_Seen_With_One()
+        {
+            var ja4 = TlsClientCommand.Capture("chrome").Ja4;
+
+            var lines =
+                $"{ja4};Checkout probe;Linux;3;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p\n" +
+                $"{ja4};Other probe\n";
+
+            var file = WriteFile("clients.txt", lines);
+
+            var (_, output, _) = await TlsClientCommand.Run(
+                "list", "--tls-client-db", file, "--no-builtin-tls-clients");
+
+            var (_, json, _) = await TlsClientCommand.Run(
+                "list", "--tls-client-db", file, "--no-builtin-tls-clients", "--json");
+
+            // The output is the file
+            Assert.Equal(lines, output);
+
+            var entries = JsonDocument.Parse(json).RootElement.EnumerateArray().ToList();
+
+            Assert.Equal(2, entries.Count);
+
+            // As the filter and a capture give it
+            Assert.Equal(
+                "1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p",
+                entries[0].GetProperty("h2Fingerprint").GetString());
+
+            Assert.False(entries[1].TryGetProperty("h2Fingerprint", out _));
+        }
+
+        [Fact]
+        public async Task List_Search_Finds_A_Client_On_Its_Http2_Fingerprint()
+        {
+            var (_, output, _) = await TlsClientCommand.Run("list", "--search", "|m,s,a,p");
+
+            var entry = Assert.Single(TlsClientDatabase.Parse(output).Entries);
+
+            Assert.Equal("curl", entry.Name);
+        }
+
+        [Fact]
+        public async Task A_File_With_An_Http2_Fingerprint_As_Other_Tools_Print_It_Is_Rejected_With_How_To_Write_It()
+        {
+            var ja4 = TlsClientCommand.Capture("chrome").Ja4;
+
+            var file = WriteFile(
+                "clients.txt", $"{ja4};Checkout probe;Linux;3;1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p\n");
+
+            var (exitCode, _, error) = await TlsClientCommand.Run("list", "--tls-client-db", file);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("Line 1", error);
+            Assert.Contains("separated by `,`", error);
+        }
+
         [Theory]
         [InlineData("list", "--no-builtin-tls-clients")]
         [InlineData("lookup", "t13d1516h2_8daaf6152771_02713d6af862", "--no-builtin-tls-clients")]
@@ -440,6 +497,24 @@ namespace Fluxzy.Tests.Cli
         }
 
         [Fact]
+        public void Suggest_Does_Not_Give_Again_A_Client_Known_With_Its_Http2_Fingerprint()
+        {
+            var known = TlsClientDatabase.Parse(
+                $"{ChromeJa4};Chrome;Windows;131;1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p");
+
+            var userAgents = new[] {
+                new ScannedUserAgent(TlsClientCommand.ChromeUserAgent, 2),
+                new ScannedUserAgent(TlsClientCommand.EdgeUserAgent, 1)
+            };
+
+            var suggestions = TlsClientScan.Suggest(new[] {
+                new ScannedFingerprint(ChromeJa4, 3, known.Find(ChromeJa4), userAgents)
+            });
+
+            Assert.Equal(new TlsClientEntry(ChromeJa4, "Edge", "Windows", "131"), Assert.Single(suggestions).Entry);
+        }
+
+        [Fact]
         public async Task Scan_Suggest_Of_Unknown_Fingerprints_As_Json()
         {
             var (_, output, _) = await Scan("--suggest", "--unknown", "--json");
@@ -696,6 +771,32 @@ namespace Fluxzy.Tests.Cli
             Assert.Equal(
                 new[] { "Checkout probe Linux 3", "Checkout probe Linux 3" },
                 TlsClientDatabase.Load(file).Entries.Select(e => e.Label));
+        }
+
+        [Fact]
+        public async Task Listen_With_A_Name_Does_Not_Add_A_Client_The_File_Has_With_Its_Http2_Fingerprint()
+        {
+            var file = Path.Combine(_directory.FullName, "clients.txt");
+
+            var line = $"{TlsClientCommand.Capture("chrome").Ja4};Checkout probe;Linux;3;" +
+                       "1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p";
+
+            await File.WriteAllTextAsync(file, line + "\n");
+
+            await using (var listener = await Listener.Start(
+                             "--name", "Checkout probe", "--platform", "Linux", "--client-version", "3",
+                             "--append", file, "--tls-client-db", file, "--no-builtin-tls-clients",
+                             "--count", "1")) {
+                await listener.Get("chrome");
+
+                Assert.Equal(0, await listener.WaitForExit());
+                Assert.Contains("clients.txt already has", listener.Error);
+
+                // The entry of the file is the client that was named, not another one
+                Assert.DoesNotContain("is also the fingerprint of", listener.Error);
+            }
+
+            Assert.Equal(line + "\n", await File.ReadAllTextAsync(file));
         }
 
         [Fact]

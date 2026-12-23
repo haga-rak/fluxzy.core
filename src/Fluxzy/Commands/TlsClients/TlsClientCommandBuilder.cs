@@ -64,12 +64,12 @@ namespace Fluxzy.Cli.Commands.TlsClients
 
         private static object ToJson(TlsClientEntry entry)
         {
-            return new { entry.Ja4, entry.Name, entry.Platform, entry.Version };
+            return new { entry.Ja4, entry.Name, entry.Platform, entry.Version, entry.H2Fingerprint };
         }
 
         private static IEnumerable<object> ToJsonClients(IEnumerable<TlsClientEntry> entries)
         {
-            return entries.Select(e => (object) new { e.Name, e.Platform, e.Version });
+            return entries.Select(e => (object) new { e.Name, e.Platform, e.Version, e.H2Fingerprint });
         }
 
         private static string Labels(IReadOnlyCollection<TlsClientEntry> entries)
@@ -80,8 +80,8 @@ namespace Fluxzy.Cli.Commands.TlsClients
         private static Command BuildListCommand()
         {
             var command = new Command("list",
-                "Print the known TLS clients, one `ja4;name;platform;version` per line: the output is a file " +
-                "that --tls-client-db reads");
+                "Print the known TLS clients, one `ja4;name;platform;version;h2` per line: the output is a file " +
+                "that --tls-client-db reads. h2 is the HTTP/2 fingerprint the client was seen with, when it is known");
 
             var searchOption = new Option<string?>(
                 "--search", "Keep the clients whose fingerprint, name, platform or version contains this text");
@@ -458,7 +458,7 @@ namespace Fluxzy.Cli.Commands.TlsClients
                         }
 
                         if (entry != null) {
-                            var others = known.Where(k => !k.Equals(entry)).ToList();
+                            var others = known.Where(k => !k.NamesTheClientOf(entry)).ToList();
 
                             if (others.Count != 0) {
                                 console.Error.Write(
@@ -526,7 +526,7 @@ namespace Fluxzy.Cli.Commands.TlsClients
             try {
                 var content = File.Exists(file.FullName) ? File.ReadAllText(file.FullName) : string.Empty;
 
-                if (TlsClientDatabase.Parse(content).Entries.Contains(entry)) {
+                if (TlsClientDatabase.Parse(content).Entries.Any(e => e.NamesTheClientOf(entry))) {
                     console.Error.Write($"{file.Name} already has {entry.ToLine()}\n");
 
                     return;

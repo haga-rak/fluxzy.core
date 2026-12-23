@@ -705,8 +705,9 @@ namespace Fluxzy.Cli.Commands
             var option = new Option<FileInfo?>(
                 "--tls-client-db",
                 "Add the entries of a file to the TLS clients that `TlsClientNameFilter` knows by name. " +
-                "One entry per line: `ja4;name;platform;version`, platform and version are optional, " +
-                "a line that starts with # is a comment");
+                "One entry per line: `ja4;name;platform;version;h2`, where platform, version and h2 are optional. " +
+                "h2 is the HTTP/2 fingerprint of the client with its settings separated by a comma, as " +
+                "`1:65536,2:0,4:6291456,6:262144|15663105|0|m,a,s,p`. A line that starts with # is a comment");
 
             option.Arity = ArgumentArity.ExactlyOne;
             option.SetDefaultValue(null);
