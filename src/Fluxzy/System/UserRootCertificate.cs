@@ -3,6 +3,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Fluxzy.Certificates;
 using Fluxzy.Core;
 
@@ -67,7 +68,7 @@ namespace Fluxzy.Cli
                     stream.Write(content);
                 }
 
-                File.Move(tempPath, fullPath, false);
+                GiveName(tempPath, fullPath);
 
                 return fullPath;
             }
@@ -81,5 +82,41 @@ namespace Fluxzy.Cli
                 return null;
             }
         }
+
+        /// <summary>
+        /// Gives a file the name of the certificate, when no file has it.
+        /// </summary>
+        /// <exception cref="IOException">The name is taken</exception>
+        private static void GiveName(string tempPath, string fullPath)
+        {
+            if (OperatingSystem.IsWindows()) {
+                // Fails when the name is taken
+                File.Move(tempPath, fullPath, false);
+
+                return;
+            }
+
+            // On Unix, File.Move looks whether the name is free and then renames, which takes
+            // the place of a file created in between: of two calls at once, both succeeded and
+            // the certificate of the first was replaced after it had been announced. A hard
+            // link is made only when the name is free.
+            if (link(tempPath, fullPath) == 0) {
+                File.Delete(tempPath);
+
+                return;
+            }
+
+            if (File.Exists(fullPath)) {
+                throw new IOException($"{fullPath} already exists");
+            }
+
+            // A file system without hard links
+            File.Move(tempPath, fullPath, false);
+        }
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int link(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string existingPath,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string newPath);
     }
 }
