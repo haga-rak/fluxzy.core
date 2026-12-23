@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
 using Fluxzy.Core;
+using Fluxzy.Utils;
 using MessagePack;
 
 namespace Fluxzy
@@ -118,13 +119,7 @@ namespace Fluxzy
 
         public string GetFullUrl()
         {
-            var stringPath = Path.ToString();
-
-            if (Uri.TryCreate(Path.ToString(), UriKind.Absolute, out var uri) &&
-                uri.Scheme.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                return stringPath;
-
-            return $"{Scheme}://{Authority}{stringPath}";
+            return UrlHelper.GetFullUrl(Method.Span, Scheme.Span, Authority.Span, Path.Span);
         }
 
         public string GetPathOnly()

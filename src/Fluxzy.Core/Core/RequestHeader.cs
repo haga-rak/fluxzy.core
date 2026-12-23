@@ -7,6 +7,7 @@ using System.Text;
 using Fluxzy.Clients.H2.Encoder;
 using Fluxzy.Clients.H2.Encoder.Utils;
 using Fluxzy.Misc;
+using Fluxzy.Utils;
 
 namespace Fluxzy.Core
 {
@@ -94,13 +95,7 @@ namespace Fluxzy.Core
         /// <returns></returns>
         public string GetFullUrl()
         {
-            var stringPath = Path.ToString();
-
-            if (Uri.TryCreate(Path.ToString(), UriKind.Absolute, out var uri) &&
-                uri.Scheme.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                return stringPath;
-
-            return $"{Scheme}://{Authority}{stringPath}";
+            return UrlHelper.GetFullUrl(Method.Span, Scheme.Span, Authority.Span, Path.Span);
         }
 
         protected override int WriteHeaderLine(Span<byte> buffer, bool plainHttp)

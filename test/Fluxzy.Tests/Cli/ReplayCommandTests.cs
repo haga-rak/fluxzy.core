@@ -119,6 +119,53 @@ namespace Fluxzy.Tests.Cli
         }
 
         [Fact]
+        public async Task A_Tunnel_That_Was_Not_Decrypted_Is_Skipped()
+        {
+            var captured = Path.Combine(_directory.FullName, "with-tunnel");
+            var replayed = Path.Combine(_directory.FullName, "with-tunnel-replayed");
+
+            var setting = FluxzySetting.CreateLocalRandomPort();
+
+            setting.SetOutDirectory(captured);
+            setting.SetSkipGlobalSslDecryption(true);
+
+            await using (var proxy = new Proxy(setting)) {
+                var endPoint = proxy.Run().First();
+
+                using var client = new HttpClient(new HttpClientHandler {
+                    Proxy = new WebProxy($"http://127.0.0.1:{endPoint.Port}")
+                });
+
+                using (var response = await client.GetAsync(GetUrl)) {
+                    await response.Content.ReadAsByteArrayAsync();
+                }
+
+                using (var response = await client.GetAsync(MissingUrl)) {
+                    await response.Content.ReadAsByteArrayAsync();
+                }
+            }
+
+            var target = $"{TestConstants.TestDomainHost}:443";
+
+            using (var capturedReader = new DirectoryArchiveReader(captured)) {
+                var tunnel = capturedReader.ReadAllExchanges().Single(e => e.Method == "CONNECT");
+
+                // The target of a tunnel is an authority, there is no URL to make with it
+                Assert.Equal(target, tunnel.FullUrl);
+            }
+
+            var (exitCode, standardOutput, standardError) = await Invoke("replay", captured, "-d", replayed);
+
+            Assert.True(exitCode == 0, standardError);
+            Assert.Contains($"skipped, tunnel: {target}", standardOutput);
+            Assert.Contains($"GET {MissingUrl} -> 404", standardOutput);
+
+            using var archiveReader = new DirectoryArchiveReader(replayed);
+
+            Assert.Equal(MissingUrl, archiveReader.ReadAllExchanges().Single().FullUrl);
+        }
+
+        [Fact]
         public async Task Only_The_Asked_Exchanges_Are_Replayed()
         {
             var replayed = Path.Combine(_directory.FullName, "replayed");

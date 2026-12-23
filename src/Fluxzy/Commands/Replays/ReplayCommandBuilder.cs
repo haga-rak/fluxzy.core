@@ -12,6 +12,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Fluxzy.Readers;
+using Fluxzy.Utils;
 
 namespace Fluxzy.Cli.Commands.Replays
 {
@@ -143,6 +144,13 @@ namespace Fluxzy.Cli.Commands.Replays
                     foreach (var exchange in exchanges) {
                         if (exchange.IsWebSocket) {
                             console.Out.WriteLine($"{exchange.Id} skipped, websocket: {exchange.FullUrl}");
+
+                            continue;
+                        }
+
+                        if (UrlHelper.IsTunnelTarget(exchange.Method, exchange.RequestHeader.Path.Span)) {
+                            // What went through a tunnel that was not decrypted is not in the capture
+                            console.Out.WriteLine($"{exchange.Id} skipped, tunnel: {exchange.FullUrl}");
 
                             continue;
                         }
