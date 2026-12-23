@@ -257,6 +257,13 @@ curl -x http://127.0.0.1:$port --cacert $(jq -r .caBundlePath ready.json) https:
 fluxzy stop ready.json   # returns once capture.fxzy is packed
 ```
 
+A rule can read an environment variable with `${env.NAME}`, for instance a token to add to the requests.
+With `--hide-rule-env`, the command does not get the variables that the rules read:
+
+```bash
+API_TOKEN=... fluxzy run -r rule.yaml --hide-rule-env -- ./script.sh
+```
+
 `--timeout` and `--idle-timeout` end a session on their own, `--watch-rules` applies the rule file again
 when it changes, and `--ndjson` prints each exchange as a JSON line while the session runs.
 </details>

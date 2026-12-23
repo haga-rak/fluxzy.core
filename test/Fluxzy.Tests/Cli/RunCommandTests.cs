@@ -11,6 +11,10 @@ using Fluxzy.Certificates;
 using Fluxzy.Cli;
 using Fluxzy.Cli.Commands;
 using Fluxzy.Readers;
+using Fluxzy.Rules;
+using Fluxzy.Rules.Actions;
+using Fluxzy.Rules.Filters;
+using Fluxzy.Rules.Filters.RequestFilters;
 using Fluxzy.Tests._Fixtures;
 using Fluxzy.Tests.Cli.Scaffolding;
 using Xunit;
@@ -173,6 +177,80 @@ namespace Fluxzy.Tests.Cli
 
             Assert.EndsWith(authority, bundle);
             Assert.True(bundle.Length > authority.Length, "The bundle holds the system roots too");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Hide_Rule_Env_Keeps_From_The_Command_What_The_Rules_Read(bool hide)
+        {
+            // One variable per case: the environment of the test process is shared
+            var name = $"FLUXZY_TEST_RUN_SECRET_{(hide ? "HIDDEN" : "SHOWN")}";
+            var secret = $"secret-{Guid.NewGuid():N}";
+
+            Environment.SetEnvironmentVariable(name, secret);
+
+            var ruleFile = Path.Combine(_directory.FullName, "rule.yaml");
+            var outputFile = Path.Combine(_directory.FullName, "out.fxzy");
+            var url = $"{TestConstants.PlainHttp11}/global-health-check";
+
+            await File.WriteAllTextAsync(ruleFile, $$"""
+                                                     rules:
+                                                     - filter:
+                                                         typeKind: AnyFilter
+                                                       actions:
+                                                       - typeKind: AddAuthorizationBearerAction
+                                                         token: ${env.{{name}}}
+                                                     """);
+
+            // The command tells what it sees of the variable in a header of its request. Nothing in the
+            // script needs quoting, which the two shells do not do the same way.
+            var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            var variable = windows ? $"%{name}%" : $"${name}";
+            var sink = windows ? "NUL" : "/dev/null";
+            var script = $"curl -s -o {sink} -H X-Seen-By-Command:v{variable} {url}";
+
+            var options = hide
+                ? new[] { "-r", ruleFile, "-o", outputFile, "--hide-rule-env", "--" }
+                : new[] { "-r", ruleFile, "-o", outputFile, "--" };
+
+            var (exitCode, _, standardError) = await Run(options.Concat(Shell(script)).ToArray());
+
+            Assert.True(exitCode == 0, standardError);
+
+            using var archiveReader = new FluxzyArchiveReader(outputFile);
+            var exchange = Assert.Single(archiveReader.ReadAllExchanges());
+            var headers = exchange.GetRequestHeaders().ToList();
+
+            var seen = headers.Single(h => h.Name.ToString().Equals("x-seen-by-command",
+                StringComparison.OrdinalIgnoreCase)).Value.ToString();
+
+            if (hide)
+                Assert.DoesNotContain(secret, seen);
+            else
+                Assert.Equal($"v{secret}", seen);
+
+            // The rule reads the variable in both cases
+            Assert.Contains(headers,
+                h => h.Name.ToString().Equals("authorization", StringComparison.OrdinalIgnoreCase)
+                     && h.Value.ToString() == $"Bearer {secret}");
+        }
+
+        [Fact]
+        public void Rule_Environment_Variables_Are_The_Ones_The_Rules_Read()
+        {
+            var setting = FluxzySetting.CreateDefault();
+
+            setting.AddAlterationRules(
+                new Rule(new AddAuthorizationBearerAction("${env.API_TOKEN}"), AnyFilter.Default),
+                new Rule(new AddRequestHeaderAction("x-key", "a-${env.OTHER_KEY}-${authority.host}"),
+                    new HostFilter("${env.TARGET_HOST}")),
+                new Rule(new AddRequestHeaderAction("x-plain", "${user.token}"), AnyFilter.Default));
+
+            var names = RunCommandBuilder.GetRuleEnvironmentVariables(setting,
+                new[] { "PATH", "API_TOKEN", "OTHER_KEY", "TARGET_HOST", "api_token", "token", "UNUSED" });
+
+            Assert.Equal(new[] { "API_TOKEN", "OTHER_KEY", "TARGET_HOST" }, names);
         }
 
         [Fact]
