@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Fluxzy.Rules;
+using Fluxzy.Validators;
 
 namespace Fluxzy.Cli.Commands
 {
@@ -74,6 +75,11 @@ namespace Fluxzy.Cli.Commands
                 _appliedContent = content;
 
                 _status.WriteLine($"Rules reloaded from {_ruleFile.Name} ({rules.Count} rule(s))");
+
+                foreach (var message in UnsetEnvironmentVariableValidator.Check(rules)) {
+                    _diagnostic.WriteLine(
+                        $"[{ValidationRuleLevel.Warning} {nameof(UnsetEnvironmentVariableValidator)}] {message}");
+                }
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException
                                            or RuleInitializationException) {

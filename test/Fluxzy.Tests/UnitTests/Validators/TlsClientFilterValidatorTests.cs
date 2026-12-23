@@ -35,6 +35,7 @@ namespace Fluxzy.Tests.UnitTests.Validators
 
             return AggregateFluxzySettingAnalyzer.Instance.Validate(setting)
                                                  .Where(r => r.Level == ValidationRuleLevel.Warning)
+                                                 .Where(r => r.SenderName == "TlsClientFilterValidator")
                                                  .Select(r => r.Message)
                                                  .ToList();
         }
