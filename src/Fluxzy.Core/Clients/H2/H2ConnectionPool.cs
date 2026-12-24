@@ -719,7 +719,6 @@ namespace Fluxzy.Clients.H2
 
             if (frame.BodyType == H2FrameType.Settings) {
                 var indexer = 0;
-                var sendAck = false;
 
                 while (frame.TryReadNextSetting(out var settingFrame, ref indexer)) {
                     if (H2Helper.TryGetSettingError(ref settingFrame, out var settingError)) {
@@ -730,17 +729,15 @@ namespace Fluxzy.Clients.H2
                             settingError);
                     }
 
-                    var needAck = H2Helper.ProcessIncomingSettingFrame(Setting, ref settingFrame);
+                    H2Helper.ProcessIncomingSettingFrame(Setting, ref settingFrame);
 
                     if (settingFrame.SettingIdentifier == SettingIdentifier.SettingsInitialWindowSize) {
                         // update an existing stream window size
                         _streamPool.NotifyInitialWindowChange(settingFrame.Value);
                     }
-
-                    sendAck = sendAck || needAck;
                 }
 
-                if (sendAck) {
+                if ((frame.Flags & HeaderFlags.Ack) == 0) {
                     var settingFrame = new SettingFrame(true);
                     var buffer = new byte[9];
                     settingFrame.Write(buffer);
