@@ -38,11 +38,16 @@ namespace Fluxzy.Clients.H2
             // The count of received bytes starts almost one window ahead, so the first DATA
             // frame is answered with a WINDOW_UPDATE of about a full window. With a window
             // large enough for that update to take it above what the protocol allows, which
-            // the remote answers with FLOW_CONTROL_ERROR, the count starts at zero.
+            // the remote answers with FLOW_CONTROL_ERROR, the count starts at zero. It also
+            // does on a connection that follows the fingerprint of a client: a browser only
+            // gives back what it received, once that is more than half its window.
             var headStart = connectionWindowSize - context.Setting.Local.MaxFrameSize;
 
             _overallWindowSize =
-                (long) connectionWindowSize + headStart + H2Helper.MaxMaxFrameSize <= int.MaxValue ? headStart : 0;
+                context.Setting.Fingerprint == null
+                && (long) connectionWindowSize + headStart + H2Helper.MaxMaxFrameSize <= int.MaxValue
+                    ? headStart
+                    : 0;
         }
 
         public StreamContext Context { get; }
