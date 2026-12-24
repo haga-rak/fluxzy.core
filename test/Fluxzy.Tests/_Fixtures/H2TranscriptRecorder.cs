@@ -52,8 +52,10 @@ namespace Fluxzy.Tests._Fixtures
     /// <summary>
     ///     A local HTTP/2 server over TLS that keeps every frame each connection sends, as it
     ///     was sent. It sends an empty SETTINGS frame as soon as the TLS handshake is over,
-    ///     before it reads anything, and answers each request, when its header block ends, with
-    ///     a 200 and a body of 90 bytes.
+    ///     before it reads anything, and answers each request, when the request ends, with a
+    ///     200 and a body of 90 bytes. It does not answer earlier: fluxzy stops sending the
+    ///     body of a request whose response is already complete, and the frames of that body
+    ///     would be missing from what is kept.
     /// </summary>
     internal sealed class H2TranscriptRecorder : IAsyncDisposable
     {
@@ -163,6 +165,7 @@ namespace Fluxzy.Tests._Fixtures
                 _connections.Enqueue(frames);
 
                 var header = new byte[9];
+                var headersEndStream = false;
 
                 while (await ReadExact(stream, header, token)) {
                     var frame = new H2Frame(header);
@@ -181,7 +184,19 @@ namespace Fluxzy.Tests._Fixtures
                             token);
                     }
 
-                    if (frame.BodyType == H2FrameType.Headers && frame.Flags.HasFlag(HeaderFlags.EndHeaders)) {
+                    // A header block is contiguous: what HEADERS said of the end of the
+                    // stream holds until the frame that ends the block.
+                    if (frame.BodyType == H2FrameType.Headers)
+                        headersEndStream = frame.Flags.HasFlag(HeaderFlags.EndStream);
+
+                    var requestEnded = frame.BodyType switch {
+                        H2FrameType.Headers or H2FrameType.Continuation =>
+                            headersEndStream && frame.Flags.HasFlag(HeaderFlags.EndHeaders),
+                        H2FrameType.Data => frame.Flags.HasFlag(HeaderFlags.EndStream),
+                        _ => false
+                    };
+
+                    if (requestEnded) {
                         await stream.WriteAsync(new H2WireFrame(
                             H2FrameType.Headers, (int) HeaderFlags.EndHeaders, frame.StreamIdentifier,
                             Convert.ToHexString(ResponseHeaders)).ToBytes(), token);
