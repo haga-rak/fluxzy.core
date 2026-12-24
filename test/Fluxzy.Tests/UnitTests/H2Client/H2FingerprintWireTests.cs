@@ -272,14 +272,18 @@ namespace Fluxzy.Tests.UnitTests.H2Client
         public void The_Connection_Window_Is_Refilled_From_The_Window_Of_The_Fingerprint()
         {
             // The default: the first DATA frame is answered with almost a full window.
-            Assert.Equal(6291456, NewStreamPool(H2Fingerprint.Default).ShouldWindowUpdate(16384));
+            var setting = new H2StreamSetting();
 
-            // The window of the connection, not the one of a stream, sets the pace.
+            Assert.Equal(setting.Local.WindowSize, NewStreamPool(setting).ShouldWindowUpdate(16384));
+
+            // With the fingerprint of a client, only what was received is given back, once it
+            // is more than half the window of the connection, not the one of a stream.
             var chrome = NewStreamPool(H2Fingerprint.Parse("1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p"));
 
-            Assert.Equal(15728640, chrome.ShouldWindowUpdate(16384));
-            Assert.Equal(0, chrome.ShouldWindowUpdate(7864320));
+            Assert.Equal(0, chrome.ShouldWindowUpdate(16384));
+            Assert.Equal(0, chrome.ShouldWindowUpdate(7864320 - 16384));
             Assert.Equal(7864321, chrome.ShouldWindowUpdate(1));
+            Assert.Equal(0, chrome.ShouldWindowUpdate(7864320));
         }
 
         [Theory]
@@ -327,13 +331,16 @@ namespace Fluxzy.Tests.UnitTests.H2Client
 
         private static StreamPool NewStreamPool(H2Fingerprint fingerprint)
         {
-            var setting = new H2StreamSetting {
+            return NewStreamPool(new H2StreamSetting {
                 Fingerprint = fingerprint
-            };
+            });
+        }
 
+        private static StreamPool NewStreamPool(H2StreamSetting setting)
+        {
             return new StreamPool(new StreamContext(
                 1, Authority, setting,
-                new HeaderEncoder(NewEncoder(), NewDecoder(), setting, fingerprint),
+                new HeaderEncoder(NewEncoder(), NewDecoder(), setting, setting.ResolveFingerprint()),
                 (ref WriteTask _) => { },
                 new WindowSizeHolder(setting.OverallWindowSize, 0)));
         }

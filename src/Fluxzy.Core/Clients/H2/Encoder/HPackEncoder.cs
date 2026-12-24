@@ -44,9 +44,13 @@ namespace Fluxzy.Clients.H2.Encoder
         }
 
         /// <param name="pseudoHeaderOrder">The order of the pseudo-headers when the header block is a request</param>
+        /// <param name="profile">
+        ///     How the client whose request this is indexes its fields. Null, or a name it does
+        ///     not hold, leaves the decision to <see cref="CodecSetting.EncodedHeaders" />.
+        /// </param>
         internal ReadOnlySpan<byte> Encode(
             ReadOnlyMemory<char> headerContent, Span<byte> buffer, bool isHttps,
-            H2PseudoHeaderOrder pseudoHeaderOrder)
+            H2PseudoHeaderOrder pseudoHeaderOrder, HPackEncodingProfile? profile = null)
         {
             var offset = 0;
 
@@ -59,7 +63,7 @@ namespace Fluxzy.Clients.H2.Encoder
                 if (reader.Current.Name.Span.Equals(Http11Constants.TransferEncodingVerb.Span, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                offset += Encode(reader.Current, buffer.Slice(offset));
+                offset += Encode(reader.Current, buffer.Slice(offset), profile);
             }
 
             return buffer.Slice(0, offset);
@@ -73,110 +77,90 @@ namespace Fluxzy.Clients.H2.Encoder
             var offset = 0;
 
             foreach (var field in fields) {
-                offset += Encode(field, buffer.Slice(offset));
+                offset += Encode(field, buffer.Slice(offset), null);
             }
 
             return buffer.Slice(0, offset);
         }
 
-        private int Encode(in HeaderField entry, in Span<byte> buffer)
+        private int Encode(in HeaderField entry, in Span<byte> buffer, HPackEncodingProfile? profile)
         {
+            var indexing = HPackIndexing.None;
+            var learned = profile != null && profile.TryGet(entry.Name, out indexing);
+
             int index;
 
-            if (Context.TryGetEntry(entry.Name, entry.Value, out index)) {
-                // Existing 
+            if (!(learned && indexing == HPackIndexing.Never)
+                && Context.TryGetEntry(entry.Name, entry.Value, out index)) {
                 WritePrefix(buffer, 0x80, 1);
-                var length = _primitiveOperation.WriteInt32(buffer, index, 7);
 
-                return length;
+                return _primitiveOperation.WriteInt32(buffer, index, 7);
             }
 
-            if (Context.TryGetEntry(entry.Name, out index)) {
-                // Header is present on the table with no value 
-
-                if (_codecSetting.EncodedHeaders.Contains(entry.Name)) {
-                    // Let's go save this entry on table 
-                    Context.Register(entry.Name.Span, entry.Value.Span);
-
-                    WritePrefix(buffer, 0x40, 2);
-                    var length = _primitiveOperation.WriteInt32(buffer, index, 6);
-                    var slicedBuff = buffer.Slice(length);
-
-                    if (entry.Value.Length > slicedBuff.Length) {
-                        throw new HPackCodecException(
-                            "Length of string value " +
-                            $"({entry.Value.Length}) exceed the maximum buffer {slicedBuff.Length}");
-                    }
-
-                    var res = InternalWriteString(entry.Value, slicedBuff);
-                    length += res.Length;
-
-                    return length;
-                }
-                else {
-                    // Value is not meant to be saved 
-
-                    WritePrefix(buffer, 0x0, 4);
-                    var length = _primitiveOperation.WriteInt32(buffer, index, 4);
-                    length += InternalWriteString(entry.Value, buffer.Slice(length)).Length;
-
-                    return length;
-                }
+            if (!learned) {
+                indexing = _codecSetting.EncodedHeaders.Contains(entry.Name)
+                    ? HPackIndexing.Incremental
+                    : HPackIndexing.None;
             }
 
-            if (_codecSetting.EncodedHeaders.Contains(entry.Name)) {
-                // Header are meant to be fully saved 
-                //// Value of this header field should be saved on dynamic table
+            var saved = indexing == HPackIndexing.Incremental;
+            var prefix = (byte) (indexing switch {
+                HPackIndexing.Incremental => 0x40,
+                HPackIndexing.Never => 0x10,
+                _ => 0x0
+            });
 
+            int length;
+
+            var huffman = profile?.Huffman ?? HPackHuffman.WhenShorter;
+
+            var hasNameIndex = profile is { RefersToLastName: true }
+                ? Context.TryGetLastEntry(entry.Name, out index)
+                : Context.TryGetEntry(entry.Name, out index);
+
+            if (hasNameIndex) {
+                WritePrefix(buffer, prefix, saved ? 2 : 4);
+                length = _primitiveOperation.WriteInt32(buffer, index, saved ? 6 : 4);
+            }
+            else {
+                buffer[0] = prefix;
+                length = 1 + WriteLowerCaseName(entry.Name.Span, buffer.Slice(1), huffman);
+            }
+
+            var valueBuffer = buffer.Slice(length);
+
+            if (entry.Value.Length > valueBuffer.Length) {
+                throw new HPackCodecException(
+                    "Length of string value " +
+                    $"({entry.Value.Length}) exceed the maximum buffer {valueBuffer.Length}");
+            }
+
+            length += _primitiveOperation.WriteString(entry.Value.Span, valueBuffer, huffman).Length;
+
+            if (saved)
                 Context.Register(entry.Name.Span, entry.Value.Span);
 
-                var length = 1;
-                buffer[0] = 0x40;
-
-                Span<char> lowerCaseBuffer = stackalloc char[entry.Name.Length];
-                entry.Name.Span.ToLowerInvariant(lowerCaseBuffer);
-
-                length += InternalWriteString(lowerCaseBuffer, buffer.Slice(length)).Length;
-                length += InternalWriteString(entry.Value, buffer.Slice(length)).Length;
-
-                return length;
-            }
-
-            {
-                var length = 1;
-                buffer[0] = 0x0;
-
-                char[]? heapBuffer = null;
-
-                try {
-                    var lowerCaseBuffer = entry.Name.Length < 1024
-                        ? stackalloc char[entry.Name.Length]
-                        : heapBuffer = ArrayPool<char>.Shared.Rent(entry.Name.Length);
-
-                    entry.Name.Span.ToLowerInvariant(lowerCaseBuffer);
-
-                    length += InternalWriteString(lowerCaseBuffer, buffer.Slice(length)).Length;
-                    length += InternalWriteString(entry.Value, buffer.Slice(length)).Length;
-
-                    return length;
-                }
-                finally {
-                    if (heapBuffer != null)
-                        ArrayPool<char>.Shared.Return(heapBuffer);
-                }
-            }
+            return length;
         }
 
-        private Span<byte> InternalWriteString(ReadOnlySpan<char> input, Span<byte> buffer)
+        private int WriteLowerCaseName(ReadOnlySpan<char> name, Span<byte> buffer, HPackHuffman huffman)
         {
-            return _primitiveOperation.WriteString(input, buffer,
-                _codecSetting.MaxLengthUncompressedString < input.Length);
-        }
+            char[]? heapBuffer = null;
 
-        private Span<byte> InternalWriteString(ReadOnlyMemory<char> input, Span<byte> buffer)
-        {
-            return _primitiveOperation.WriteString(input.Span, buffer,
-                _codecSetting.MaxLengthUncompressedString < input.Length);
+            try {
+                var lowerCaseBuffer = name.Length < 1024
+                    ? stackalloc char[name.Length]
+                    : heapBuffer = ArrayPool<char>.Shared.Rent(name.Length);
+
+                lowerCaseBuffer = lowerCaseBuffer.Slice(0, name.Length);
+                name.ToLowerInvariant(lowerCaseBuffer);
+
+                return _primitiveOperation.WriteString(lowerCaseBuffer, buffer, huffman).Length;
+            }
+            finally {
+                if (heapBuffer != null)
+                    ArrayPool<char>.Shared.Return(heapBuffer);
+            }
         }
 
         private void WritePrefix(Span<byte> buffer, byte value, int suffix)

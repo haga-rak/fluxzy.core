@@ -54,7 +54,8 @@ namespace Fluxzy.Clients.H2
                     ? stackalloc byte[encodedMaxLength]
                     : heapBuffer = ArrayPool<byte>.Shared.Rent(encodedMaxLength);
 
-                var encodedHeader = Encoder.Encode(encodingJob.Data, buffer, true, _pseudoHeaderOrder);
+                var encodedHeader = Encoder.Encode(
+                    encodingJob.Data, buffer, true, _pseudoHeaderOrder, encodingJob.EncodingProfile);
 
                 // Each frame adds a 9-byte header. Ensure the destination buffer
                 // is large enough for the HPACK data plus all frame headers.
