@@ -288,6 +288,9 @@ namespace Fluxzy.Cli.Commands
                 result.Add(new(name, certificateAuthority.CertificatePath));
             }
 
+            // Node.js reads the proxy variables only when asked to
+            result.Add(new("NODE_USE_ENV_PROXY", "1"));
+
             return result;
         }
 

@@ -209,13 +209,7 @@ namespace Fluxzy.Cli.Commands
             var certificateAuthority =
                 ExportedCertificateAuthority.Create(certificatePem, directory, certificate.Thumbprint);
 
-            var result = RunCommandBuilder
-                         .CreateEnvironmentVariables($"http://{endPoint}", certificateAuthority).ToList();
-
-            // Node.js reads the proxy variables only when asked to
-            result.Add(new("NODE_USE_ENV_PROXY", "1"));
-
-            return result;
+            return RunCommandBuilder.CreateEnvironmentVariables($"http://{endPoint}", certificateAuthority);
         }
 
         public static string Format(
