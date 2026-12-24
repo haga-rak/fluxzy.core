@@ -8,9 +8,9 @@ using Fluxzy.Tests._Fixtures;
 namespace Fluxzy.Tests.Cases
 {
     /// <summary>
-    ///     The frames Chrome 158 (Windows) sent to https://localhost:9443 on one connection: a
-    ///     navigation, the request for the icon of the page that Chrome made by itself, then
-    ///     a fetch GET and a fetch POST with a body of one byte.
+    ///     The frames Chrome 158 (Windows), not headless, sent to https://localhost:9443 on one
+    ///     connection: a navigation, the request for the icon of the page that Chrome made by
+    ///     itself, then a fetch GET and a fetch POST with a body of one byte.
     /// </summary>
     public class MirrorChromeWindowsWireTests : MirrorChromeWireTestsBase
     {
@@ -21,17 +21,16 @@ namespace Fluxzy.Tests.Cases
             "00000408000000000000ef0001";
 
         private const string Navigation =
-            "0001d901250000000180000000ff82418aa0e41d139d09b8fb4d3387048562535884ff40874148b1275ad1ffb8fe6f4f" +
+            "0001d301250000000180000000ff82418aa0e41d139d09b8fb4d3387048562535884ff40874148b1275ad1ffb8fe6f4f" +
             "61e935b4ff3f7de0fe42dbdfcfd29fce93a57858bb60ea93f9fbef07f226bf9fa53f9c473cd4154bd3d87a4bfcfdf783" +
             "f90b6f7f3f408b4148b1275ad1ad49e33505023f30408d4148b1275ad1ad5d034ca7b29f88fe791aa90fe11fcf4092b6" +
-            "b9ac1c8558d520a4b6c2ad617b5a54251f01317adbd07f66a281b0dae053fae46aa43f8429a77a8102e0fb5391aa71af" +
-            "b53cb8d7f6a435d74179163cc64b0db2eaecb8a7f59b1efd19fe94a0dd4aa62293a9ffb5319472505422f4f61e92b016" +
-            "de5c0b817029b8728ec330db2eaecb9f53ec497ca589d34d1f43aeba0c41a4c7a98f33a69a3fdf9a68fa1d75d0620d26" +
-            "3d4c79a68fbed00177fe8d48e62b1d3cd1f46a4731581f734bf46a473158f058ebfa352398ac0ebaa6faf963e7efb400" +
-            "5defa1d75d0620d263d4c20d35459162f924e3aa62fdf782367efb4005dd408a4148b4a549275906497f83a8f517408a" +
-            "4148b4a549275a93c85f86a87dcd30d25f408a4148b4a549275ad416cf023f31408a4148b4a549275a42a13f8690e4b6" +
-            "92d49f50929bd9abfa5242cb40d25fa523b3e94f684c9f518b2d4b70ddf45abefb4005df4086aec31ec327d785b6007d" +
-            "286f";
+            "b9ac1c8558d520a4b6c2ad617b5a54251f01317ad5d07f66a281b0dae053fae46aa43f8429a77a8102e0fb5391aa71af" +
+            "b53cb8d7f6a435d74179163cc64b0db2eaecb8a7f59b1efd19fe94a0dd4aa62293a9ffb52f4f61e92b016de5c0b81702" +
+            "9b8728ec330db2eaecb953ec497ca589d34d1f43aeba0c41a4c7a98f33a69a3fdf9a68fa1d75d0620d263d4c79a68fbe" +
+            "d00177fe8d48e62b1d3cd1f46a4731581f734bf46a473158f058ebfa352398ac0ebaa6faf963e7efb4005defa1d75d06" +
+            "20d263d4c20d35459162f924e3aa62fdf782367efb4005dd408a4148b4a549275906497f83a8f517408a4148b4a54927" +
+            "5a93c85f86a87dcd30d25f408a4148b4a549275ad416cf023f31408a4148b4a549275a42a13f8690e4b692d49f50929b" +
+            "d9abfa5242cb40d25fa523b3e94f684c9f518b2d4b70ddf45abefb4005df4086aec31ec327d785b6007d286f";
 
         private const string SettingsAck =
             "000000040100000000";
