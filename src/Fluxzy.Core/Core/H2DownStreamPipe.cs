@@ -81,6 +81,7 @@ namespace Fluxzy.Core
         // Only touched by the read loop. Null when the fingerprint of the client is not
         // collected, and again once it is complete.
         private ClientH2FingerprintRecorder? _fingerprintRecorder;
+        private readonly H2ClientStreamWindow? _clientStreamWindow;
 
         /// <param name="idProvider"></param>
         /// <param name="requestedAuthority"></param>
@@ -118,6 +119,7 @@ namespace Fluxzy.Core
 
             hPackDecoder.ReadsPseudoHeaderOrder = fingerprintRecorder != null;
             hPackDecoder.EncodingProfile = fingerprintRecorder?.EncodingProfile;
+            _clientStreamWindow = fingerprintRecorder?.StreamWindow;
 
             _headerEncoder = new HeaderEncoder(hPackEncoder, hPackDecoder, _h2StreamSetting);
             _ringBuffer = new CircularWriteBuffer(RingBufferCapacity, SignalWriteLoop);
@@ -409,6 +411,12 @@ namespace Fluxzy.Core
                         if (_fingerprintRecorder != null && frame.StreamIdentifier == 0 && frame.BodyLength == 4) {
                             _fingerprintRecorder.OnConnectionWindowUpdate(
                                 frame.GetWindowUpdateFrame().WindowSizeIncrement);
+                        }
+
+                        if (_clientStreamWindow is { Settled: false } && frame.StreamIdentifier != 0
+                                                                      && frame.BodyLength == 4) {
+                            _clientStreamWindow.Observe(
+                                frame.StreamIdentifier, frame.GetWindowUpdateFrame().WindowSizeIncrement);
                         }
 
                         HandleWindowUpdate(ref frame);
@@ -1087,6 +1095,8 @@ namespace Fluxzy.Core
 
                         if (worker.IsAborted)
                             return;
+
+                        _clientStreamWindow?.Settle();
 
                         new DataFrame(HeaderFlags.None, read, streamIdentifier)
                             .WriteHeaderOnly(rentedBuffer, read);

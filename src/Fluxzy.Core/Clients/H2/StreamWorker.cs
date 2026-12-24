@@ -55,7 +55,7 @@ namespace Fluxzy.Clients.H2
 
         private int _totalSendOnStream;
 
-        private readonly int _streamWindowUpdateThreshold;
+        private int _streamWindowUpdateThreshold;
 
         public StreamWorker(
             int streamIdentifier,
@@ -262,9 +262,13 @@ namespace Fluxzy.Clients.H2
             // packetized header before enqueue so caller cancellation may return that
             // buffer without racing an in-flight transport write.
             var ownedHeader = readyToBeSent.ToArray();
+            var headerLength = ownedHeader.Length;
+
+            if (exchange.Context?.MirroredStreamWindow is { } clientStreamWindow)
+                ownedHeader = WithStreamWindowUpdates(ownedHeader, clientStreamWindow);
 
             exchange.Metrics.RequestHeaderSending = ITimingProvider.Default.Instant();
-            exchange.Metrics.RequestHeaderLength = ownedHeader.Length;
+            exchange.Metrics.RequestHeaderLength = headerLength;
 
             FluxzyLogEvents.LogRequestSending(Parent.Context.Logger, exchange);
 
@@ -276,7 +280,7 @@ namespace Fluxzy.Clients.H2
 
             return (
                 CompleteRequestHeaderWrite(
-                    writeHeaderTask.DoneTask, ownedHeader.Length, token),
+                    writeHeaderTask.DoneTask, headerLength, token),
                 endStream);
         }
 
@@ -285,6 +289,58 @@ namespace Fluxzy.Clients.H2
         {
             await writeTask.WaitAsync(token).ConfigureAwait(false);
             _exchange.Metrics.TotalSent += headerLength;
+
+        }
+
+        /// <summary>
+        ///     Appends to HEADERS the WINDOW_UPDATE frames the client sends on a stream it
+        ///     opens, so that they follow it on the wire whatever else is written. A client that
+        ///     has not yet shown whether it sends any, and whose fingerprint announces a smaller
+        ///     window than the one of fluxzy, gets the window of fluxzy: the response is
+        ///     otherwise held to what a round trip lets through.
+        /// </summary>
+        private byte[] WithStreamWindowUpdates(byte[] headers, H2ClientStreamWindow clientStreamWindow)
+        {
+            const int frameLength = 13;
+
+            var initial = Parent.Context.Fingerprint.StreamWindowSize;
+            long window = initial;
+
+            Span<int> increments = stackalloc int[H2ClientStreamWindow.MaxIncrementCount];
+            var count = 0;
+
+            foreach (var increment in clientStreamWindow.Increments) {
+                if (count == increments.Length || window + increment > int.MaxValue)
+                    break;
+
+                window += increment;
+                increments[count++] = increment;
+            }
+
+            if (count == 0 && !clientStreamWindow.Settled) {
+                var own = Parent.Context.Setting.Local.WindowSize - initial;
+
+                if (own > 0) {
+                    window += own;
+                    increments[count++] = own;
+                }
+            }
+
+            if (count == 0)
+                return headers;
+
+            var result = new byte[headers.Length + count * frameLength];
+
+            headers.CopyTo(result, 0);
+
+            for (var i = 0; i < count; i++) {
+                new WindowUpdateFrame(increments[i], StreamIdentifier)
+                    .Write(result.AsSpan(headers.Length + i * frameLength));
+            }
+
+            _streamWindowUpdateThreshold = Math.Max(1, (int) (window / 2));
+
+            return result;
         }
 
         public async ValueTask ProcessRequestBody(Exchange exchange, RsBuffer buffer, CancellationToken token)

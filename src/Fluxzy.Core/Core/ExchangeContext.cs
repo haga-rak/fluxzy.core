@@ -256,6 +256,20 @@ namespace Fluxzy.Core
             AdvancedTlsSettings.ClientH2Mirror != null ? ClientHPackProfile : null;
 
         /// <summary>
+        ///     How the client enlarges the window of a stream it opens, set with
+        ///     <see cref="ClientH2Fingerprint" />.
+        /// </summary>
+        internal H2ClientStreamWindow? ClientStreamWindow { get; set; }
+
+        /// <summary>
+        ///     <see cref="ClientStreamWindow" /> when the HTTP/2 fingerprint of the client is
+        ///     mirrored to the remote: the stream of the request is then enlarged as the client
+        ///     enlarges its own.
+        /// </summary>
+        internal H2ClientStreamWindow? MirroredStreamWindow =>
+            AdvancedTlsSettings.ClientH2Mirror != null ? ClientStreamWindow : null;
+
+        /// <summary>
         ///     Register a response body substitution
         /// </summary>
         /// <param name="substitution"></param>

@@ -33,6 +33,12 @@ namespace Fluxzy.Core
         public HPackEncodingProfile? ClientHPackProfile { get; set; }
 
         /// <summary>
+        ///     How the client enlarges the window of a stream it opens, learned as its frames
+        ///     are read. Null when the HTTP/2 fingerprint is not collected.
+        /// </summary>
+        public H2ClientStreamWindow? ClientStreamWindow { get; set; }
+
+        /// <summary>
         ///     The IP the client asked to reach, when the authority was renamed after the server
         ///     name of its ClientHello. Exchanges keep targeting it unless a rule forces another one.
         /// </summary>
