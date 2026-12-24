@@ -30,16 +30,19 @@ namespace Fluxzy.Clients.H2.Encoder
             return _dynamicTable.GetContent();
         }
 
+        /// <summary>
+        ///     The index of an entry with this name, whatever its value: what a literal header
+        ///     field refers to in place of writing its name.
+        /// </summary>
         public bool TryGetEntry(in ReadOnlyMemory<char> headerName, out int externalIndex)
         {
-            if (HPackStaticTableEntry.ReverseStaticTable.TryGetValue(new HeaderField(headerName),
-                    out var indexInternal)) {
+            if (HPackStaticTableEntry.NameIndexes.TryGetValue(headerName, out var indexInternal)) {
                 externalIndex = indexInternal + 1;
 
                 return true;
             }
 
-            if (_dynamicTable.TryGet(new HeaderField(headerName), out externalIndex))
+            if (_dynamicTable.TryGetName(headerName, out externalIndex))
                 return true;
 
             externalIndex = -1;

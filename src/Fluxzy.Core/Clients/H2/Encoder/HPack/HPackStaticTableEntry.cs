@@ -1,5 +1,6 @@
 // Copyright 2021 - Haga Rakotoharivelo - https://github.com/haga-rak
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fluxzy.Clients.H2.Encoder.Utils;
@@ -76,10 +77,21 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
 
             ReverseStaticTable = StaticTable.Select((t, index) => new { Entry = t, Index = index })
                                             .ToDictionary(t => t.Entry, t => t.Index, new TableEntryComparer());
+
+            NameIndexes = new Dictionary<ReadOnlyMemory<char>, int>(SpanCharactersIgnoreCaseComparer.Default);
+
+            for (var i = 0; i < StaticTable.Length; i++) {
+                NameIndexes.TryAdd(StaticTable[i].Name, i);
+            }
         }
 
         public static HeaderField[] StaticTable { get; }
 
         public static Dictionary<HeaderField, int> ReverseStaticTable { get; }
+
+        /// <summary>
+        ///     The first entry of each name, whatever its value.
+        /// </summary>
+        public static Dictionary<ReadOnlyMemory<char>, int> NameIndexes { get; }
     }
 }

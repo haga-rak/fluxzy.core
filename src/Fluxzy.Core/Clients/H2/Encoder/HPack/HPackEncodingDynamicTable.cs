@@ -17,6 +17,9 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
         private readonly Dictionary<HeaderField, int>
             _reverseEntries = new(new TableEntryComparer());
 
+        private readonly Dictionary<ReadOnlyMemory<char>, int>
+            _nameEntries = new(SpanCharactersIgnoreCaseComparer.Default);
+
         private int _currentMaxSize;
         private int _currentSize;
 
@@ -45,6 +48,10 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
             while (_count > 0 && evictedSize < toBeRemovedSize) {
                 var entry = _ring[_head];
                 _reverseEntries.Remove(entry);
+
+                if (_nameEntries.TryGetValue(entry.Name, out var nameIdx) && nameIdx == _insertionIndex - _count)
+                    _nameEntries.Remove(entry.Name);
+
                 _ring[_head] = default; // release reference
                 _currentSize -= entry.Size;
                 evictedSize += entry.Size;
@@ -92,6 +99,8 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
                     _count = 0;
                     _head = 0;
                     _reverseEntries.Clear();
+                    _nameEntries.Clear();
+                    Array.Clear(_ring);
                     return -1;
                 }
             }
@@ -110,6 +119,7 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
             _insertionIndex++;
 
             _reverseEntries[entry] = idx;
+            _nameEntries[entry.Name] = idx;
 
             return ConvertInsertionIndexToExternal(idx);
         }
@@ -130,6 +140,20 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
         public bool TryGet(in HeaderField entry, out int indexExternal)
         {
             if (_reverseEntries.TryGetValue(entry, out var insertionIdx)) {
+                indexExternal = ConvertInsertionIndexToExternal(insertionIdx);
+                return true;
+            }
+
+            indexExternal = -1;
+            return false;
+        }
+
+        /// <summary>
+        ///     The index of the newest entry with this name, whatever its value.
+        /// </summary>
+        public bool TryGetName(in ReadOnlyMemory<char> name, out int indexExternal)
+        {
+            if (_nameEntries.TryGetValue(name, out var insertionIdx)) {
                 indexExternal = ConvertInsertionIndexToExternal(insertionIdx);
                 return true;
             }
