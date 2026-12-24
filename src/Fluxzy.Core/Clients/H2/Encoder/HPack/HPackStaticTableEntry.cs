@@ -79,9 +79,11 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
                                             .ToDictionary(t => t.Entry, t => t.Index, new TableEntryComparer());
 
             NameIndexes = new Dictionary<ReadOnlyMemory<char>, int>(SpanCharactersIgnoreCaseComparer.Default);
+            LastNameIndexes = new Dictionary<ReadOnlyMemory<char>, int>(SpanCharactersIgnoreCaseComparer.Default);
 
             for (var i = 0; i < StaticTable.Length; i++) {
                 NameIndexes.TryAdd(StaticTable[i].Name, i);
+                LastNameIndexes[StaticTable[i].Name] = i;
             }
         }
 
@@ -93,5 +95,10 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
         ///     The first entry of each name, whatever its value.
         /// </summary>
         public static Dictionary<ReadOnlyMemory<char>, int> NameIndexes { get; }
+
+        /// <summary>
+        ///     The last entry of each name, whatever its value.
+        /// </summary>
+        public static Dictionary<ReadOnlyMemory<char>, int> LastNameIndexes { get; }
     }
 }

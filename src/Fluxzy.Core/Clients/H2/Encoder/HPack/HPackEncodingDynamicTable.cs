@@ -149,6 +149,26 @@ namespace Fluxzy.Clients.H2.Encoder.HPack
         }
 
         /// <summary>
+        ///     The index of the oldest entry with this name, whatever its value.
+        /// </summary>
+        public bool TryGetOldestName(in ReadOnlyMemory<char> name, out int indexExternal)
+        {
+            var span = name.Span;
+
+            for (var i = 0; i < _count; i++) {
+                var entryName = _ring[(_head + i) % _ring.Length].Name.Span;
+
+                if (entryName.Length == span.Length && entryName.Equals(span, StringComparison.OrdinalIgnoreCase)) {
+                    indexExternal = 62 + _count - 1 - i;
+                    return true;
+                }
+            }
+
+            indexExternal = -1;
+            return false;
+        }
+
+        /// <summary>
         ///     The index of the newest entry with this name, whatever its value.
         /// </summary>
         public bool TryGetName(in ReadOnlyMemory<char> name, out int indexExternal)

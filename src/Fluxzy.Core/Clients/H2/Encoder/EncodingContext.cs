@@ -50,6 +50,26 @@ namespace Fluxzy.Clients.H2.Encoder
             return false;
         }
 
+        /// <summary>
+        ///     The same, taking the last entry with this name in place of the first: the oldest
+        ///     of the dynamic table, or the last of the static table.
+        /// </summary>
+        internal bool TryGetLastEntry(in ReadOnlyMemory<char> headerName, out int externalIndex)
+        {
+            if (_dynamicTable.TryGetOldestName(headerName, out externalIndex))
+                return true;
+
+            if (HPackStaticTableEntry.LastNameIndexes.TryGetValue(headerName, out var indexInternal)) {
+                externalIndex = indexInternal + 1;
+
+                return true;
+            }
+
+            externalIndex = -1;
+
+            return false;
+        }
+
         public bool TryGetEntry(
             in ReadOnlyMemory<char> headerName, in ReadOnlyMemory<char> headerValue,
             out int externalIndex)

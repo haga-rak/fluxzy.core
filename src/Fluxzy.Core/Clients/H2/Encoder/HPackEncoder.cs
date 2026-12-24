@@ -44,9 +44,13 @@ namespace Fluxzy.Clients.H2.Encoder
         }
 
         /// <param name="pseudoHeaderOrder">The order of the pseudo-headers when the header block is a request</param>
+        /// <param name="profile">
+        ///     How the client whose request this is indexes its fields. Null, or a name it does
+        ///     not hold, leaves the decision to <see cref="CodecSetting.EncodedHeaders" />.
+        /// </param>
         internal ReadOnlySpan<byte> Encode(
             ReadOnlyMemory<char> headerContent, Span<byte> buffer, bool isHttps,
-            H2PseudoHeaderOrder pseudoHeaderOrder)
+            H2PseudoHeaderOrder pseudoHeaderOrder, HPackEncodingProfile? profile = null)
         {
             var offset = 0;
 
@@ -59,7 +63,7 @@ namespace Fluxzy.Clients.H2.Encoder
                 if (reader.Current.Name.Span.Equals(Http11Constants.TransferEncodingVerb.Span, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                offset += Encode(reader.Current, buffer.Slice(offset));
+                offset += Encode(reader.Current, buffer.Slice(offset), profile);
             }
 
             return buffer.Slice(0, offset);
@@ -73,36 +77,54 @@ namespace Fluxzy.Clients.H2.Encoder
             var offset = 0;
 
             foreach (var field in fields) {
-                offset += Encode(field, buffer.Slice(offset));
+                offset += Encode(field, buffer.Slice(offset), null);
             }
 
             return buffer.Slice(0, offset);
         }
 
-        private int Encode(in HeaderField entry, in Span<byte> buffer)
+        private int Encode(in HeaderField entry, in Span<byte> buffer, HPackEncodingProfile? profile)
         {
-            if (Context.TryGetEntry(entry.Name, entry.Value, out var index)) {
+            var indexing = HPackIndexing.None;
+            var learned = profile != null && profile.TryGet(entry.Name, out indexing);
+
+            int index;
+
+            if (!(learned && indexing == HPackIndexing.Never)
+                && Context.TryGetEntry(entry.Name, entry.Value, out index)) {
                 WritePrefix(buffer, 0x80, 1);
 
                 return _primitiveOperation.WriteInt32(buffer, index, 7);
             }
 
-            var saved = _codecSetting.EncodedHeaders.Contains(entry.Name);
+            if (!learned) {
+                indexing = _codecSetting.EncodedHeaders.Contains(entry.Name)
+                    ? HPackIndexing.Incremental
+                    : HPackIndexing.None;
+            }
+
+            var saved = indexing == HPackIndexing.Incremental;
+            var prefix = (byte) (indexing switch {
+                HPackIndexing.Incremental => 0x40,
+                HPackIndexing.Never => 0x10,
+                _ => 0x0
+            });
+
             int length;
 
-            if (Context.TryGetEntry(entry.Name, out index)) {
-                if (saved) {
-                    WritePrefix(buffer, 0x40, 2);
-                    length = _primitiveOperation.WriteInt32(buffer, index, 6);
-                }
-                else {
-                    WritePrefix(buffer, 0x0, 4);
-                    length = _primitiveOperation.WriteInt32(buffer, index, 4);
-                }
+            var huffman = profile?.Huffman ?? HPackHuffman.WhenShorter;
+
+            var hasNameIndex = profile is { RefersToLastName: true }
+                ? Context.TryGetLastEntry(entry.Name, out index)
+                : Context.TryGetEntry(entry.Name, out index);
+
+            if (hasNameIndex) {
+                WritePrefix(buffer, prefix, saved ? 2 : 4);
+                length = _primitiveOperation.WriteInt32(buffer, index, saved ? 6 : 4);
             }
             else {
-                buffer[0] = (byte) (saved ? 0x40 : 0x0);
-                length = 1 + WriteLowerCaseName(entry.Name.Span, buffer.Slice(1));
+                buffer[0] = prefix;
+                length = 1 + WriteLowerCaseName(entry.Name.Span, buffer.Slice(1), huffman);
             }
 
             var valueBuffer = buffer.Slice(length);
@@ -113,7 +135,7 @@ namespace Fluxzy.Clients.H2.Encoder
                     $"({entry.Value.Length}) exceed the maximum buffer {valueBuffer.Length}");
             }
 
-            length += InternalWriteString(entry.Value, valueBuffer).Length;
+            length += _primitiveOperation.WriteString(entry.Value.Span, valueBuffer, huffman).Length;
 
             if (saved)
                 Context.Register(entry.Name.Span, entry.Value.Span);
@@ -121,7 +143,7 @@ namespace Fluxzy.Clients.H2.Encoder
             return length;
         }
 
-        private int WriteLowerCaseName(ReadOnlySpan<char> name, Span<byte> buffer)
+        private int WriteLowerCaseName(ReadOnlySpan<char> name, Span<byte> buffer, HPackHuffman huffman)
         {
             char[]? heapBuffer = null;
 
@@ -133,24 +155,12 @@ namespace Fluxzy.Clients.H2.Encoder
                 lowerCaseBuffer = lowerCaseBuffer.Slice(0, name.Length);
                 name.ToLowerInvariant(lowerCaseBuffer);
 
-                return InternalWriteString(lowerCaseBuffer, buffer).Length;
+                return _primitiveOperation.WriteString(lowerCaseBuffer, buffer, huffman).Length;
             }
             finally {
                 if (heapBuffer != null)
                     ArrayPool<char>.Shared.Return(heapBuffer);
             }
-        }
-
-        private Span<byte> InternalWriteString(ReadOnlySpan<char> input, Span<byte> buffer)
-        {
-            return _primitiveOperation.WriteString(input, buffer,
-                _codecSetting.MaxLengthUncompressedString < input.Length);
-        }
-
-        private Span<byte> InternalWriteString(ReadOnlyMemory<char> input, Span<byte> buffer)
-        {
-            return _primitiveOperation.WriteString(input.Span, buffer,
-                _codecSetting.MaxLengthUncompressedString < input.Length);
         }
 
         private void WritePrefix(Span<byte> buffer, byte value, int suffix)

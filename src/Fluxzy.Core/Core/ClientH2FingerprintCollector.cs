@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Fluxzy.Clients.H2;
+using Fluxzy.Clients.H2.Encoder;
 
 namespace Fluxzy.Core
 {
@@ -66,6 +67,8 @@ namespace Fluxzy.Core
                 contextBuilder = new ConnectionBoundExchangeContextBuilder(contextBuilder, state);
             }
 
+            state.ClientHPackProfile ??= new HPackEncodingProfile();
+
             return new ClientH2FingerprintRecorder(state);
         }
     }
@@ -94,6 +97,8 @@ namespace Fluxzy.Core
         {
             _state = state;
         }
+
+        public HPackEncodingProfile? EncodingProfile => _state.ClientHPackProfile;
 
         /// <summary>
         ///     Only the first SETTINGS frame counts: a later one is an update, not what the

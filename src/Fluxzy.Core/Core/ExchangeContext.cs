@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using Fluxzy.Certificates;
 using Fluxzy.Clients;
 using Fluxzy.Clients.H2;
+using Fluxzy.Clients.H2.Encoder;
 using Fluxzy.Clients.Headers;
 using Fluxzy.Clients.Mock;
 using Fluxzy.Clients.Ssl;
@@ -240,6 +241,19 @@ namespace Fluxzy.Core
         ///     that the client sent over HTTP/2.
         /// </summary>
         internal H2Fingerprint? ClientH2Fingerprint { get; set; }
+
+        /// <summary>
+        ///     How the client indexes its HTTP/2 header fields, set with
+        ///     <see cref="ClientH2Fingerprint" />.
+        /// </summary>
+        internal HPackEncodingProfile? ClientHPackProfile { get; set; }
+
+        /// <summary>
+        ///     <see cref="ClientHPackProfile" /> when the HTTP/2 fingerprint of the client is
+        ///     mirrored to the remote: the request is then compressed as the client does.
+        /// </summary>
+        internal HPackEncodingProfile? MirroredHPackProfile =>
+            AdvancedTlsSettings.ClientH2Mirror != null ? ClientHPackProfile : null;
 
         /// <summary>
         ///     Register a response body substitution

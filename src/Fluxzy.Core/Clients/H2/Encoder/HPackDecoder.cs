@@ -56,6 +56,11 @@ namespace Fluxzy.Clients.H2.Encoder
         /// </summary>
         internal H2PseudoHeaderOrder PseudoHeaderOrder { get; private set; }
 
+        /// <summary>
+        ///     When set, learns how the peer compresses the header fields it sends.
+        /// </summary>
+        internal HPackEncodingProfile? EncodingProfile { get; set; }
+
         public void Dispose()
         {
         }
@@ -211,9 +216,12 @@ namespace Fluxzy.Clients.H2.Encoder
                         _primitiveOperation
                             .ReadString(valPrefix, lineBuffer, out var headerValueLength);
 
+                    ObserveNameReference(headerIndex, header.Name);
+                    ObserveString(valIsHuffman, valWireLen, headerValue);
+
                     bytesReaden = offsetLength + headerValueLength;
 
-                    return Context.Register(header.Name.Span, headerValue);
+                    return Observe(Context.Register(header.Name.Span, headerValue), HPackIndexing.Incremental);
                 }
 
                 case HeaderFieldType.LiteralHeaderFieldIncrementalIndexingWithName: {
@@ -240,9 +248,12 @@ namespace Fluxzy.Clients.H2.Encoder
                     var headerValue = _primitiveOperation.ReadString(valSlice,
                         headerValueBuffer, out var offsetHeaderValue);
 
+                    ObserveString(nameIsHuffman, nameWireLen, headerName);
+                    ObserveString(valIsHuffman2, valWireLen2, headerValue);
+
                     bytesReaden = 1 + offsetHeaderName + offsetHeaderValue;
 
-                    return Context.Register(headerName, headerValue);
+                    return Observe(Context.Register(headerName, headerValue), HPackIndexing.Incremental);
                 }
 
                 case HeaderFieldType.LiteralHeaderFieldNeverIndexExistingName:
@@ -264,9 +275,15 @@ namespace Fluxzy.Clients.H2.Encoder
                     var resultString = _primitiveOperation.ReadString(valSlice3, lineBuffer,
                         out var offsetValueLength);
 
+                    ObserveNameReference(index, tableEntry.Name);
+                    ObserveString(valIsHuffman3, valWireLen3, resultString);
+
                     bytesReaden = offsetLength + offsetValueLength;
 
-                    return new HeaderField(tableEntry.Name.Span, resultString, _memoryProvider);
+                    return Observe(new HeaderField(tableEntry.Name.Span, resultString, _memoryProvider),
+                        type == HeaderFieldType.LiteralHeaderFieldNeverIndexExistingName
+                            ? HPackIndexing.Never
+                            : HPackIndexing.None);
                 }
 
                 case HeaderFieldType.LiteralHeaderFieldNeverIndexWithName:
@@ -295,14 +312,42 @@ namespace Fluxzy.Clients.H2.Encoder
                     var headerValue = _primitiveOperation.ReadString(valSlice4, headerValueBuffer,
                         out var valueLength);
 
+                    ObserveString(nameIsHuffman4, nameWireLen4, headerName);
+                    ObserveString(valIsHuffman4, valWireLen4, headerValue);
+
                     bytesReaden = 1 + nameLength + valueLength;
 
-                    return new HeaderField(headerName, headerValue, _memoryProvider);
+                    return Observe(new HeaderField(headerName, headerValue, _memoryProvider),
+                        type == HeaderFieldType.LiteralHeaderFieldNeverIndexWithName
+                            ? HPackIndexing.Never
+                            : HPackIndexing.None);
                 }
 
                 default:
                     throw new HPackCodecException("Stream could not decoded");
             }
+        }
+
+        private void ObserveString(bool huffman, int wireLength, ReadOnlySpan<char> value)
+        {
+            EncodingProfile?.ObserveString(huffman, value.Length,
+                huffman ? wireLength : _primitiveOperation.GetHuffmanLength(value));
+        }
+
+        private void ObserveNameReference(int index, in ReadOnlyMemory<char> name)
+        {
+            if (EncodingProfile == null || EncodingProfile.RefersToLastName)
+                return;
+
+            if (HPackStaticTableEntry.NameIndexes.TryGetValue(name, out var first) && first + 1 != index)
+                EncodingProfile.ObserveLastNameReference();
+        }
+
+        private HeaderField Observe(in HeaderField field, HPackIndexing indexing)
+        {
+            EncodingProfile?.Observe(field.Name, indexing);
+
+            return field;
         }
 
         public static HPackDecoder Create(CodecSetting codeSetting, Authority authority)

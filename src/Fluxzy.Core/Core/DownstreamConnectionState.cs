@@ -3,6 +3,7 @@
 using System.Net;
 using System.Threading.Tasks;
 using Fluxzy.Clients.H2;
+using Fluxzy.Clients.H2.Encoder;
 using Fluxzy.Core.ClientHello;
 
 namespace Fluxzy.Core
@@ -24,6 +25,12 @@ namespace Fluxzy.Core
         ///     fingerprint holds, or when the connection does not speak HTTP/2.
         /// </summary>
         public H2Fingerprint? ClientH2Fingerprint { get; set; }
+
+        /// <summary>
+        ///     How the client indexes its HTTP/2 header fields, learned as its requests are
+        ///     read. Null when the HTTP/2 fingerprint is not collected.
+        /// </summary>
+        public HPackEncodingProfile? ClientHPackProfile { get; set; }
 
         /// <summary>
         ///     The IP the client asked to reach, when the authority was renamed after the server

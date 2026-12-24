@@ -19,6 +19,7 @@ namespace Fluxzy.Core
 
             context.ClientHello ??= state.ClientHello;
             context.ClientH2Fingerprint ??= state.ClientH2Fingerprint;
+            context.ClientHPackProfile ??= state.ClientHPackProfile;
             context.RemoteHostIp ??= state.PinnedIp;
 
             return context;

@@ -117,6 +117,7 @@ namespace Fluxzy.Core
                     ArrayPoolMemoryProvider<char>.Default));
 
             hPackDecoder.ReadsPseudoHeaderOrder = fingerprintRecorder != null;
+            hPackDecoder.EncodingProfile = fingerprintRecorder?.EncodingProfile;
 
             _headerEncoder = new HeaderEncoder(hPackEncoder, hPackDecoder, _h2StreamSetting);
             _ringBuffer = new CircularWriteBuffer(RingBufferCapacity, SignalWriteLoop);

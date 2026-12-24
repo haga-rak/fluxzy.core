@@ -254,7 +254,8 @@ namespace Fluxzy.Clients.H2
             _headerEndedStream = endStream;
 
             var readyToBeSent = Parent.Context.HeaderEncoder.Encode(
-                new HeaderEncodingJob(exchange.Request.Header.GetHttp11Header(), StreamIdentifier, StreamDependency),
+                new HeaderEncodingJob(exchange.Request.Header.GetHttp11Header(), StreamIdentifier, StreamDependency,
+                    exchange.Context?.MirroredHPackProfile),
                 buffer, endStream);
 
             // The encoder writes into the caller-owned pooled RsBuffer. Materialize the
