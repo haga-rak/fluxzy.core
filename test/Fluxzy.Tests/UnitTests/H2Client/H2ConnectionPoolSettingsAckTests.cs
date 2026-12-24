@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Fluxzy.Clients;
@@ -55,6 +56,45 @@ namespace Fluxzy.Tests.UnitTests.H2Client
         public async Task Acknowledgement_IsNotAcknowledged()
         {
             Assert.Equal(0, await CountAcknowledgements(H2FrameHelper.BuildSettingsAck()));
+        }
+
+        /// <summary>
+        ///     A connection that follows the fingerprint of a client holds the acknowledgement
+        ///     for its first request. When none comes, the acknowledgement is sent all the same.
+        /// </summary>
+        [Fact]
+        public async Task WithAFingerprint_AndNoRequest_SettingsIsAcknowledgedLater()
+        {
+            using var pipe = new DuplexPipe();
+
+            var baseStream = new RecomposedStream(pipe.ClientReadStream, pipe.ClientWriteStream);
+            var authority = new Authority("test.local", 443, true);
+            var setting = new H2StreamSetting { Fingerprint = H2Fingerprint.Default };
+
+            var pool = new H2ConnectionPool(
+                baseStream, setting, authority,
+                new Connection(authority, new TestIdProvider()), onConnectionFaulted: _ => { });
+
+            pool.Init();
+
+            await ReadExactlyAsync(pipe.ServerReadStream, new byte[H2Constants.Preface.Length]);
+
+            await pipe.ServerWriteStream.WriteAsync(BuildFrame(H2FrameType.Settings, HeaderFlags.None));
+            await pipe.ServerWriteStream.WriteAsync(BuildFrame(H2FrameType.Ping, HeaderFlags.None, new byte[8]));
+            await pipe.ServerWriteStream.FlushAsync();
+
+            var order = new List<H2FrameType>();
+
+            while (order.Count < 2) {
+                var header = await ReadFrameAsync(pipe.ServerReadStream).WaitAsync(TimeSpan.FromSeconds(10));
+
+                if (header.Flags.HasFlag(HeaderFlags.Ack))
+                    order.Add(header.BodyType);
+            }
+
+            Assert.Equal(new[] { H2FrameType.Ping, H2FrameType.Settings }, order);
+
+            await pool.DisposeAsync();
         }
 
         private static async Task<int> CountAcknowledgements(byte[] frames)

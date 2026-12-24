@@ -47,6 +47,10 @@ namespace Fluxzy.Clients.H2
 
         private volatile bool _initDone;
 
+        private readonly object _settingsAckGate = new();
+        private volatile bool _settingsAckReleased;
+        private int _heldSettingsAcks;
+
         private Task? _innerReadTask;
         private Task? _innerWriteRun;
 
@@ -110,6 +114,9 @@ namespace Fluxzy.Clients.H2
             // Taken once: the remote is told this, whatever becomes of the setting afterwards.
             _fingerprint = setting.ResolveFingerprint();
 
+            // Without the fingerprint of a client to follow, SETTINGS are acknowledged at once.
+            _settingsAckReleased = setting.Fingerprint == null;
+
             var headerEncoder = new HeaderEncoder(hPackEncoder, hPackDecoder, setting, _fingerprint);
 
             _streamPool = new StreamPool(
@@ -145,6 +152,9 @@ namespace Fluxzy.Clients.H2
 
             _innerReadTask = InternalReadLoop(_connectionToken);
             _innerWriteRun = InternalWriteLoop(_connectionToken);
+
+            if (!_settingsAckReleased)
+                _ = ReleaseSettingsAckLater(_connectionToken);
 
             // Per-connection idle teardown. Replaces the centralized PoolBuilder
             // sweeper (the old async-void CheckPoolStatus loop). Tick is bounded
@@ -504,6 +514,70 @@ namespace Fluxzy.Clients.H2
                 writeTask.OnComplete(exception);
         }
 
+        /// <summary>
+        ///     How long the acknowledgement of SETTINGS waits for the first request to be sent.
+        /// </summary>
+        internal static readonly TimeSpan SettingsAckHoldTimeout = TimeSpan.FromSeconds(1);
+
+        /// <summary>
+        ///     A browser writes its first request with the frames that open the connection, and
+        ///     acknowledges the SETTINGS of the server after it. On a connection that follows
+        ///     the fingerprint of a client, the acknowledgement is held until the first request
+        ///     is written, or until <see cref="SettingsAckHoldTimeout" /> when none comes.
+        /// </summary>
+        private void AcknowledgeSettings()
+        {
+            lock (_settingsAckGate) {
+                if (!_settingsAckReleased) {
+                    _heldSettingsAcks++;
+
+                    return;
+                }
+            }
+
+            WriteSettingsAck();
+        }
+
+        private void ReleaseSettingsAck()
+        {
+            int held;
+
+            lock (_settingsAckGate) {
+                if (_settingsAckReleased)
+                    return;
+
+                _settingsAckReleased = true;
+                held = _heldSettingsAcks;
+                _heldSettingsAcks = 0;
+            }
+
+            for (var i = 0; i < held; i++) {
+                WriteSettingsAck();
+            }
+        }
+
+        private async Task ReleaseSettingsAckLater(CancellationToken token)
+        {
+            try {
+                await Task.Delay(SettingsAckHoldTimeout, token).ConfigureAwait(false);
+
+                ReleaseSettingsAck();
+            }
+            catch (OperationCanceledException) {
+            }
+        }
+
+        private void WriteSettingsAck()
+        {
+            var buffer = new byte[9];
+
+            new SettingFrame(true).Write(buffer);
+
+            var writeTask = new WriteTask(H2FrameType.Settings, 0, 0, 0, buffer);
+
+            UpStreamChannel(ref writeTask);
+        }
+
         private async Task InternalWriteLoop(CancellationToken token)
         {
             Exception? outException = null;
@@ -523,6 +597,7 @@ namespace Fluxzy.Clients.H2
                         // Separate window updates from other frames
                         var windowUpdateCount = 0;
                         var totalOtherSize = 0;
+                        var hasHeaders = false;
 
                         for (var i = 0; i < tasks.Count; i++) {
                             var task = tasks[i];
@@ -532,6 +607,7 @@ namespace Fluxzy.Clients.H2
                             else {
                                 otherTasks.Add(task);
                                 totalOtherSize += task.BufferBytes.Length;
+                                hasHeaders |= task.FrameType == H2FrameType.Headers;
                             }
                         }
 
@@ -622,6 +698,9 @@ namespace Fluxzy.Clients.H2
                                 ArrayPool<byte>.Shared.Return(batchBuffer);
                             }
                         }
+
+                        if (hasHeaders && !_settingsAckReleased)
+                            ReleaseSettingsAck();
 
                         _lastActivity = ITimingProvider.Default.Instant();
                     }
@@ -737,13 +816,8 @@ namespace Fluxzy.Clients.H2
                     }
                 }
 
-                if ((frame.Flags & HeaderFlags.Ack) == 0) {
-                    var settingFrame = new SettingFrame(true);
-                    var buffer = new byte[9];
-                    settingFrame.Write(buffer);
-                    var writeTask = new WriteTask(H2FrameType.Settings, 0, 0, 0, buffer);
-                    UpStreamChannel(ref writeTask);
-                }
+                if ((frame.Flags & HeaderFlags.Ack) == 0)
+                    AcknowledgeSettings();
 
                 return false;
             }
