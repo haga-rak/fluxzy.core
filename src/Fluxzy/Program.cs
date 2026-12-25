@@ -36,6 +36,11 @@ namespace Fluxzy.Cli
                 }
             }
 
+            if (OperatingSystem.IsWindows()) {
+                // What `fluxzy update` could not delete while the previous version was running
+                Commands.Updates.StandaloneUpdater.CleanLeftovers(AppContext.BaseDirectory);
+            }
+
             var silentConsole = environmentProvider.EnvironmentVariableActive("FLUXZY_NO_STDOUT");
             
             var outputConsole = silentConsole ? OutputConsole.CreateEmpty() : null ;

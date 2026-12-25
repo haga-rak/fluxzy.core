@@ -137,6 +137,7 @@ Commands:
   diff <a> <b>                            Compare two captures or two exchanges
   replay <input-file-or-directory>        Send the requests of a capture again
   rule                                    List filters and actions, check a rule file
+  update                                  Update fluxzy to its latest version
 ```
 
 Run `fluxzy start --help` for the full list of options.

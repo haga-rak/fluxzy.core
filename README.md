@@ -97,6 +97,12 @@ npx @fluxzy/cli start --llo
 
 Alternatively, you can download the binaries directly from the [releases page](https://github.com/haga-rak/fluxzy.core/releases) or [fluxzy.io](https://www.fluxzy.io/download#cli).
 
+Whichever way it was installed, fluxzy updates itself with:
+```bash
+fluxzy update           # through winget, Homebrew or npm, or in place for a downloaded archive
+fluxzy update --check   # only tell whether a newer version exists
+```
+
 <details>
     <summary><code>fluxzy</code> root commands</summary>
     
