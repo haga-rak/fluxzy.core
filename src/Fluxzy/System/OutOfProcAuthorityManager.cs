@@ -47,10 +47,8 @@ namespace Fluxzy.Cli.System
             }
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
-                var result = await ProcessUtils.QuickRunAsync("pkexec",
-                    $"{_currentBinaryFullPath.RemoveFileExtension()} cert uninstall {thumbPrint}");
-
-                return result.ExitCode == 0;
+                // No elevation on macOS, the certificate is removed in process
+                return await base.RemoveCertificate(thumbPrint);
             }
 
             throw new PlatformNotSupportedException();
@@ -93,14 +91,10 @@ namespace Fluxzy.Cli.System
                 throw new NotSupportedException("Out of proc installation is not supported on windows."); 
             }
 
-            // Adding root certificate on macos s
-            // sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain r.cer 
+            // On macOS the certificate is trusted in process, for the current user and without elevation
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
-                
-                ExtendedMacOsCertificateInstaller.Install(certificate, false);
-
-                return true; 
+                return ExtendedMacOsCertificateInstaller.Install(certificate, false);
             }
 
             throw new PlatformNotSupportedException();

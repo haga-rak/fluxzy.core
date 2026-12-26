@@ -50,8 +50,7 @@ namespace Fluxzy.Certificates
             }
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) {
-                // ExtendedMacOsCertificateInstaller.Uninstall(thumbPrint);
-                return new ValueTask<bool>(false);
+                return new ValueTask<bool>(ExtendedMacOsCertificateInstaller.Uninstall(thumbPrint));
             }
 
             using var store = new X509Store(StoreName.Root);
@@ -83,21 +82,15 @@ namespace Fluxzy.Certificates
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
                     return new ValueTask<bool>(ExtendedLinuxCertificateInstaller.Install(certificate, AttemptAskElevation));
 
+                // Same on macOS, where the trust settings are written by the security tool
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                    ExtendedMacOsCertificateInstaller.Install(certificate, AttemptAskElevation);
+                    return new ValueTask<bool>(ExtendedMacOsCertificateInstaller.Install(certificate, AttemptAskElevation));
 
                 using var newCertificate = new X509Certificate2(certificate.Export(X509ContentType.Cert));
                 using var store = new X509Store(StoreName.Root);
 
-                try {
-                    store.Open(OpenFlags.ReadWrite);
-                    store.Add(newCertificate);
-                }
-                catch (Exception) {
-                    if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                        throw;
-                    // we ignore errors for macos
-                }
+                store.Open(OpenFlags.ReadWrite);
+                store.Add(newCertificate);
 
                 return new ValueTask<bool>(true);
             }
