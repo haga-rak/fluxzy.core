@@ -65,6 +65,8 @@ namespace Fluxzy.Cli
             rootCommand.Add(new Fluxzy.Cli.Commands.Rules.RuleCommandBuilder().Build());
             rootCommand.Add(new Fluxzy.Cli.Commands.TlsClients.TlsClientCommandBuilder().Build(token));
             rootCommand.Add(shellCommandBuilder.Build(currentEnvironmentProvider));
+            rootCommand.Add(new Fluxzy.Cli.Commands.Updates.UpdateCommandBuilder()
+                .Build(currentEnvironmentProvider, token));
 
             var final = new CommandLineBuilder(rootCommand)
                         .UseVersionOption("-v", "--version")
