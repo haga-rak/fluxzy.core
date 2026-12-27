@@ -44,6 +44,7 @@ Protocol detection is automatic: clients can connect using either HTTP CONNECT o
 - [Exports sessions as HTTP Archive (HAR) or Fluxzy Archive](examples/Samples.No001.RecordAsHarOrFxzy/Program.cs)  
 - [Manages custom certificates](https://www.fluxzy.io/resources/cli/command-cert)  
 - [Impersonates JA4 fingerprints and custom HTTP/2 settings](examples/Samples.No016.ImpersonateBrowser/Program.cs)
+- [Presents the TLS and HTTP/2 fingerprints of each client to the remote server](examples/Samples.No027.MirrorClientFingerprint/Program.cs)
 
 ## 🧪 Key Traffic Modification Features
 

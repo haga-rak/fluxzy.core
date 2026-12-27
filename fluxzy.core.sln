@@ -106,6 +106,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Samples.No022.RejectRequest
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Samples.No023.GrpcThroughProxy", "examples\Samples.No023.GrpcThroughProxy\Samples.No023.GrpcThroughProxy.csproj", "{1BE78153-D85B-4A29-B80B-8A272FDA94B6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Samples.No027.MirrorClientFingerprint", "examples\Samples.No027.MirrorClientFingerprint\Samples.No027.MirrorClientFingerprint.csproj", "{3AE9E490-D958-4FD5-833B-0B39F1B77CB9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -240,6 +242,10 @@ Global
 		{1BE78153-D85B-4A29-B80B-8A272FDA94B6}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1BE78153-D85B-4A29-B80B-8A272FDA94B6}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1BE78153-D85B-4A29-B80B-8A272FDA94B6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3AE9E490-D958-4FD5-833B-0B39F1B77CB9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3AE9E490-D958-4FD5-833B-0B39F1B77CB9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3AE9E490-D958-4FD5-833B-0B39F1B77CB9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3AE9E490-D958-4FD5-833B-0B39F1B77CB9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -274,6 +280,7 @@ Global
 		{E6BBC6C7-A37D-F243-63B1-BB73555EE4DE} = {30657256-C907-42C2-B7B2-DA4FD8D0E412}
 		{8DD7D9EB-A54B-7C5D-ADF4-2447FF9A7CC4} = {30657256-C907-42C2-B7B2-DA4FD8D0E412}
 		{1BE78153-D85B-4A29-B80B-8A272FDA94B6} = {30657256-C907-42C2-B7B2-DA4FD8D0E412}
+		{3AE9E490-D958-4FD5-833B-0B39F1B77CB9} = {30657256-C907-42C2-B7B2-DA4FD8D0E412}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {82E271CB-7073-4A6C-8FF6-6DA616720D3A}
