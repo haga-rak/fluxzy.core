@@ -10,7 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Google.Protobuf" Version="3.37.1" />
     <PackageReference Update="Nerdbank.GitVersioning" Version="3.10.91" />
-    <PackageReference Include="Fluxzy.Core" Version="1.36.55" />
+    <PackageReference Include="Fluxzy.Core" Version="1.40.125" />
   </ItemGroup>
 
 </Project>
